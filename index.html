@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Paulo's Game">
+<meta name="theme-color" content="#1b1640">
+<title>Paulo's Star Dash</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #1b1640;
+    touch-action: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+  canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  // ---------- Layout ----------
+  let W = 0, H = 0, DPR = 1;
+  const HUD = 64;          // top bar height
+  let isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  const pad = { x: 0, y: 0, r: 80 }; // virtual D-pad
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    pad.r = Math.max(60, Math.min(95, Math.min(W, H) * 0.12));
+    pad.x = pad.r + 28;
+    pad.y = H - pad.r - 28;
+    if (player) clampToArena(player);
+  }
+
+  const arena = () => ({ x: 0, y: HUD, w: W, h: H - HUD });
+
+  // ---------- Storage (best score) ----------
+  let best = 0;
+  try { best = parseInt(localStorage.getItem('paulo-best') || '0', 10) || 0; } catch (e) {}
+  function saveBest() { try { localStorage.setItem('paulo-best', String(best)); } catch (e) {} }
+
+  // ---------- Sound ----------
+  let audio = null;
+  function initAudio() {
+    if (audio) { if (audio.state === 'suspended') audio.resume(); return; }
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  }
+  function beep(freq, dur = 0.1, type = 'sine', vol = 0.15, slide = 0) {
+    if (!audio) return;
+    const t = audio.currentTime;
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audio.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  const sfx = {
+    star: () => { beep(880, 0.08, 'triangle'); setTimeout(() => beep(1320, 0.1, 'triangle'), 60); },
+    heart: () => { beep(523, 0.1, 'sine'); setTimeout(() => beep(784, 0.15, 'sine'), 90); },
+    hit: () => beep(220, 0.3, 'sawtooth', 0.12, -150),
+    level: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'square', 0.08), i * 90)),
+    over: () => [392, 330, 262, 196].forEach((f, i) => setTimeout(() => beep(f, 0.22, 'triangle', 0.12), i * 160)),
+  };
+
+  // ---------- Input ----------
+  const keys = new Set();
+  const KEYMAP = {
+    ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+    w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right',
+  };
+  window.addEventListener('keydown', e => {
+    initAudio();
+    if (KEYMAP[e.key]) { keys.add(KEYMAP[e.key]); e.preventDefault(); }
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onAction(); }
+    if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') togglePause();
+  });
+  window.addEventListener('keyup', e => { if (KEYMAP[e.key]) keys.delete(KEYMAP[e.key]); });
+  window.addEventListener('blur', () => { keys.clear(); padPointer = null; padVec.x = padVec.y = 0; if (state === 'play') state = 'pause'; });
+
+  // Pointer / touch: D-pad (joystick-style, 8 directions + analog) and pause button
+  let padPointer = null;
+  const padVec = { x: 0, y: 0 };
+  const pauseBtn = () => ({ x: W - 56, y: 12, w: 44, h: 40 });
+
+  function updatePad(px, py) {
+    let dx = px - pad.x, dy = py - pad.y;
+    const d = Math.hypot(dx, dy);
+    if (d < pad.r * 0.18) { padVec.x = padVec.y = 0; return; }
+    const m = Math.min(1, d / (pad.r * 0.7));
+    padVec.x = dx / d * m; padVec.y = dy / d * m;
+  }
+  canvas.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    initAudio();
+    if (e.pointerType === 'touch') isTouch = true;
+    const pb = pauseBtn();
+    if (state === 'play' || state === 'pause') {
+      if (e.clientX >= pb.x && e.clientX <= pb.x + pb.w && e.clientY >= pb.y && e.clientY <= pb.y + pb.h) {
+        togglePause(); return;
+      }
+    }
+    if (state !== 'play') { onAction(); return; }
+    // The D-pad catches any touch in the lower-left area (generous for small hands)
+    const nearPad = Math.hypot(e.clientX - pad.x, e.clientY - pad.y) < pad.r * 1.8;
+    if (isTouch && padPointer === null && nearPad) {
+      padPointer = e.pointerId;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      updatePad(e.clientX, e.clientY);
+    }
+  }, { passive: false });
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerId === padPointer) { e.preventDefault(); updatePad(e.clientX, e.clientY); }
+  }, { passive: false });
+  const endPad = e => { if (e.pointerId === padPointer) { padPointer = null; padVec.x = padVec.y = 0; } };
+  canvas.addEventListener('pointerup', endPad);
+  canvas.addEventListener('pointercancel', endPad);
+  // Block iOS double-tap zoom / long-press menus
+  document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturestart', e => e.preventDefault());
+  document.addEventListener('contextmenu', e => e.preventDefault());
+
+  function inputVector() {
+    let x = 0, y = 0;
+    if (keys.has('left')) x -= 1;
+    if (keys.has('right')) x += 1;
+    if (keys.has('up')) y -= 1;
+    if (keys.has('down')) y += 1;
+    if (x || y) { const d = Math.hypot(x, y); return { x: x / d, y: y / d }; }
+    return { x: padVec.x, y: padVec.y };
+  }
+
+  // ---------- Game state ----------
+  let state = 'title'; // title | play | pause | over
+  let player, stars, grumbles, hearts, particles, floaters;
+  let score, lives, level, starsThisLevel, invuln, time, levelBanner, shake, heartTimer, newBest;
+  let overAt = 0;
+  const STARS_PER_LEVEL = 6;
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function clampToArena(o) {
+    const A = arena();
+    o.x = Math.max(A.x + o.r, Math.min(A.x + A.w - o.r, o.x));
+    o.y = Math.max(A.y + o.r, Math.min(A.y + A.h - o.r, o.y));
+  }
+  function scale() { return Math.max(0.75, Math.min(1.3, Math.min(W, H) / 700)); }
+
+  function freeSpot(r, minDistFromPlayer) {
+    const A = arena();
+    for (let i = 0; i < 60; i++) {
+      const x = rand(A.x + r + 10, A.x + A.w - r - 10), y = rand(A.y + r + 10, A.y + A.h - r - 10);
+      if (player && Math.hypot(x - player.x, y - player.y) < minDistFromPlayer) continue;
+      if (isTouch && Math.hypot(x - pad.x, y - pad.y) < pad.r + r + 10) continue; // not under thumb
+      return { x, y };
+    }
+    return { x: A.x + A.w / 2, y: A.y + A.h / 2 };
+  }
+
+  function newGame() {
+    const A = arena();
+    const s = scale();
+    player = { x: A.x + A.w / 2, y: A.y + A.h / 2, r: 22 * s, vx: 0, vy: 0, face: 1, bob: 0 };
+    stars = []; grumbles = []; hearts = []; particles = []; floaters = [];
+    score = 0; lives = 3; level = 1; starsThisLevel = 0; invuln = 1.5; time = 0;
+    shake = 0; heartTimer = rand(12, 20); newBest = false;
+    levelBanner = 2;
+    spawnStar();
+    addGrumble();
+    state = 'play';
+  }
+
+  function spawnStar() {
+    const s = scale();
+    const r = 16 * s;
+    const p = freeSpot(r, 120 * s);
+    stars.push({ x: p.x, y: p.y, r, t: 0, pop: 0 });
+  }
+
+  function addGrumble() {
+    const s = scale();
+    const r = rand(18, 26) * s;
+    const p = freeSpot(r, 220 * s);
+    const sp = (110 + level * 14) * s;
+    const ang = rand(0, Math.PI * 2);
+    const hues = [350, 20, 280, 200, 140, 40];
+    grumbles.push({
+      x: p.x, y: p.y, r, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+      hue: hues[grumbles.length % hues.length], t: rand(0, 6), spawn: 1,
+      chaser: level >= 4 && grumbles.length % 3 === 2,
+    });
+  }
+
+  function burst(x, y, color, n = 14, speed = 220) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, Math.PI * 2), v = rand(speed * 0.3, speed);
+      particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(0.4, 0.8), max: 0.8, color, size: rand(2, 5) });
+    }
+  }
+  function floatText(x, y, text, color) { floaters.push({ x, y, text, color, life: 1 }); }
+
+  function onAction() {
+    initAudio();
+    if (state === 'title') newGame();
+    else if (state === 'over' && performance.now() - overAt > 900) newGame();
+    else if (state === 'pause') state = 'play';
+  }
+  function togglePause() {
+    if (state === 'play') { state = 'pause'; keys.clear(); padPointer = null; padVec.x = padVec.y = 0; }
+    else if (state === 'pause') state = 'play';
+  }
+
+  // ---------- Update ----------
+  function update(dt) {
+    time += dt;
+    levelBanner = Math.max(0, levelBanner - dt);
+    shake = Math.max(0, shake - dt * 30);
+    invuln = Math.max(0, invuln - dt);
+    const s = scale();
+    const A = arena();
+
+    // Player: smooth acceleration toward input direction
+    const inp = inputVector();
+    const maxSp = 330 * s;
+    const accel = 12;
+    player.vx += (inp.x * maxSp - player.vx) * Math.min(1, accel * dt);
+    player.vy += (inp.y * maxSp - player.vy) * Math.min(1, accel * dt);
+    player.x += player.vx * dt; player.y += player.vy * dt;
+    clampToArena(player);
+    if (Math.abs(player.vx) > 20) player.face = Math.sign(player.vx);
+    const moving = Math.hypot(player.vx, player.vy) > 30;
+    player.bob += dt * (moving ? 14 : 3);
+
+    // Stars
+    for (const st of stars) {
+      st.t += dt; st.pop = Math.min(1, st.pop + dt * 4);
+      if (Math.hypot(st.x - player.x, st.y - player.y) < st.r + player.r) {
+        st.dead = true;
+        const pts = 10 * level;
+        score += pts; starsThisLevel++;
+        burst(st.x, st.y, '#ffd84a', 16);
+        floatText(st.x, st.y - 10, '+' + pts, '#ffe27a');
+        sfx.star();
+        if (starsThisLevel >= STARS_PER_LEVEL) levelUp();
+      }
+    }
+    stars = stars.filter(st => !st.dead);
+    if (stars.length === 0) spawnStar();
+
+    // Bonus hearts
+    heartTimer -= dt;
+    if (heartTimer <= 0) {
+      heartTimer = rand(15, 25);
+      if (lives < 5 && hearts.length === 0) {
+        const p = freeSpot(16 * s, 150 * s);
+        hearts.push({ x: p.x, y: p.y, r: 16 * s, life: 8, t: 0 });
+      }
+    }
+    for (const h of hearts) {
+      h.t += dt; h.life -= dt;
+      if (Math.hypot(h.x - player.x, h.y - player.y) < h.r + player.r) {
+        h.dead = true; lives = Math.min(5, lives + 1);
+        burst(h.x, h.y, '#ff6b9a', 16); floatText(h.x, h.y - 10, '+1 ♥', '#ff8fb3'); sfx.heart();
+      }
+      if (h.life <= 0) h.dead = true;
+    }
+    hearts = hearts.filter(h => !h.dead);
+
+    // Grumbles (bouncing enemies; some gently chase on later levels)
+    for (const g of grumbles) {
+      g.t += dt; g.spawn = Math.max(0, g.spawn - dt);
+      if (g.chaser) {
+        const dx = player.x - g.x, dy = player.y - g.y, d = Math.hypot(dx, dy) || 1;
+        g.vx += dx / d * 90 * s * dt; g.vy += dy / d * 90 * s * dt;
+        const sp = Math.hypot(g.vx, g.vy), cap = (130 + level * 10) * s;
+        if (sp > cap) { g.vx *= cap / sp; g.vy *= cap / sp; }
+      }
+      g.x += g.vx * dt; g.y += g.vy * dt;
+      if (g.x < A.x + g.r) { g.x = A.x + g.r; g.vx = Math.abs(g.vx); }
+      if (g.x > A.x + A.w - g.r) { g.x = A.x + A.w - g.r; g.vx = -Math.abs(g.vx); }
+      if (g.y < A.y + g.r) { g.y = A.y + g.r; g.vy = Math.abs(g.vy); }
+      if (g.y > A.y + A.h - g.r) { g.y = A.y + A.h - g.r; g.vy = -Math.abs(g.vy); }
+      if (g.spawn <= 0 && invuln <= 0 && Math.hypot(g.x - player.x, g.y - player.y) < (g.r + player.r) * 0.82) {
+        hurt(g);
+      }
+    }
+
+    // Particles & floaters
+    for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.94; p.vy *= 0.94; p.life -= dt; }
+    particles = particles.filter(p => p.life > 0);
+    for (const f of floaters) { f.y -= 40 * dt; f.life -= dt; }
+    floaters = floaters.filter(f => f.life > 0);
+  }
+
+  function levelUp() {
+    level++; starsThisLevel = 0; levelBanner = 2;
+    addGrumble();
+    for (const g of grumbles) { g.vx *= 1.05; g.vy *= 1.05; }
+    sfx.level();
+  }
+
+  function hurt(g) {
+    lives--; invuln = 2; shake = 10;
+    burst(player.x, player.y, '#ff5a5a', 22, 280);
+    sfx.hit();
+    // knock the grumble away from Paulo
+    const dx = g.x - player.x, dy = g.y - player.y, d = Math.hypot(dx, dy) || 1;
+    const sp = Math.hypot(g.vx, g.vy);
+    g.vx = dx / d * sp; g.vy = dy / d * sp;
+    if (lives <= 0) {
+      state = 'over'; overAt = performance.now();
+      if (score > best) { best = score; newBest = true; saveBest(); }
+      sfx.over();
+    }
+  }
+
+  // ---------- Drawing ----------
+  function drawBackground() {
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#2a2266'); grd.addColorStop(1, '#141033');
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+    // soft polka dots
+    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    const step = 48;
+    for (let y = HUD + step / 2; y < H; y += step)
+      for (let x = ((y / step) % 2 ? step / 2 : 0) + step / 2; x < W; x += step) {
+        ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+      }
+  }
+
+  function starPath(x, y, rOut, rIn, rot) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? rIn : rOut, a = rot + i * Math.PI / 5 - Math.PI / 2;
+      ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+    }
+    ctx.closePath();
+  }
+  function drawStar(st) {
+    const k = st.pop * (1 + Math.sin(st.t * 5) * 0.08);
+    ctx.save();
+    ctx.shadowColor = '#ffd84a'; ctx.shadowBlur = 18;
+    ctx.fillStyle = '#ffd84a';
+    starPath(st.x, st.y, st.r * k, st.r * 0.45 * k, Math.sin(st.t * 2) * 0.3);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#fff6c2';
+    starPath(st.x - st.r * 0.15, st.y - st.r * 0.15, st.r * 0.35 * k, st.r * 0.16 * k, 0);
+    ctx.fill();
+  }
+  function heartPath(x, y, r) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + r * 0.9);
+    ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.6, y - r * 1.3, x, y - r * 0.4);
+    ctx.bezierCurveTo(x + r * 0.6, y - r * 1.3, x + r * 1.6, y - r * 0.2, x, y + r * 0.9);
+    ctx.closePath();
+  }
+  function drawHeartPickup(h) {
+    if (h.life < 2 && Math.floor(h.life * 8) % 2) return; // blink before vanishing
+    const r = h.r * (1 + Math.sin(h.t * 6) * 0.1);
+    ctx.save(); ctx.shadowColor = '#ff6b9a'; ctx.shadowBlur = 16;
+    ctx.fillStyle = '#ff5f8f'; heartPath(h.x, h.y, r); ctx.fill(); ctx.restore();
+  }
+
+  function drawGrumble(g) {
+    const sc = 1 - g.spawn;
+    if (sc <= 0) return;
+    const r = g.r * sc * (1 + Math.sin(g.t * 6) * 0.05);
+    ctx.save();
+    ctx.translate(g.x, g.y);
+    if (g.spawn > 0) ctx.globalAlpha = 0.4 + 0.6 * sc;
+    // spiky body
+    ctx.fillStyle = `hsl(${g.hue} 75% 58%)`;
+    ctx.beginPath();
+    const spikes = 12;
+    for (let i = 0; i <= spikes * 2; i++) {
+      const a = i * Math.PI / spikes + g.t;
+      const rr = i % 2 ? r : r * 1.15;
+      ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.fill();
+    ctx.fillStyle = `hsl(${g.hue} 80% 68%)`;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2); ctx.fill();
+    // grumpy eyes looking at Paulo
+    const lx = player.x - g.x, ly = player.y - g.y, ld = Math.hypot(lx, ly) || 1;
+    const ex = lx / ld * r * 0.1, ey = ly / ld * r * 0.1;
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(side * r * 0.32, -r * 0.1, r * 0.24, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1b1640';
+      ctx.beginPath(); ctx.arc(side * r * 0.32 + ex, -r * 0.1 + ey, r * 0.11, 0, Math.PI * 2); ctx.fill();
+      // angry brow
+      ctx.strokeStyle = '#1b1640'; ctx.lineWidth = Math.max(2, r * 0.1); ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(side * r * 0.55, -r * 0.42); ctx.lineTo(side * r * 0.12, -r * 0.28); ctx.stroke();
+    }
+    // frown
+    ctx.beginPath(); ctx.arc(0, r * 0.5, r * 0.22, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+    if (g.chaser) { // little horns mark chasers
+      ctx.fillStyle = '#fff';
+      for (const side of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(side * r * 0.3, -r * 0.8); ctx.lineTo(side * r * 0.55, -r * 1.35); ctx.lineTo(side * r * 0.65, -r * 0.7); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawPaulo(p, x = p.x, y = p.y, r = p.r, face = p.face, bob = p.bob) {
+    if (state === 'play' && invuln > 0 && Math.floor(invuln * 10) % 2) return;
+    const hop = Math.abs(Math.sin(bob)) * r * 0.15;
+    ctx.save();
+    ctx.translate(x, y - hop);
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath(); ctx.ellipse(0, r + hop, r * 0.8, r * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+    // feet
+    ctx.fillStyle = '#e8743b';
+    const step = Math.sin(bob) * r * 0.18;
+    ctx.beginPath(); ctx.ellipse(-r * 0.4 + step, r * 0.9, r * 0.3, r * 0.17, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(r * 0.4 - step, r * 0.9, r * 0.3, r * 0.17, 0, 0, Math.PI * 2); ctx.fill();
+    // body
+    const bodyG = ctx.createRadialGradient(-r * 0.3, -r * 0.4, r * 0.2, 0, 0, r * 1.1);
+    bodyG.addColorStop(0, '#7ff0c4'); bodyG.addColorStop(1, '#2fb58a');
+    ctx.fillStyle = bodyG;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    // cap
+    ctx.fillStyle = '#ff5a5a';
+    ctx.beginPath(); ctx.arc(0, -r * 0.15, r * 0.98, Math.PI * 1.08, Math.PI * 1.92); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(face * r * 0.65, -r * 0.5, r * 0.5, r * 0.14, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(0, -r * 0.88, r * 0.14, 0, Math.PI * 2); ctx.fill();
+    // eyes
+    for (const side of [-1, 1]) {
+      const ex = side * r * 0.3 + face * r * 0.12;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.ellipse(ex, -r * 0.08, r * 0.2, r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1b1640';
+      ctx.beginPath(); ctx.arc(ex + face * r * 0.06, -r * 0.04, r * 0.1, 0, Math.PI * 2); ctx.fill();
+    }
+    // smile + cheeks
+    ctx.strokeStyle = '#1b1640'; ctx.lineWidth = Math.max(2, r * 0.08); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(face * r * 0.12, r * 0.3, r * 0.25, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,120,150,0.55)';
+    ctx.beginPath(); ctx.arc(-r * 0.55 + face * r * 0.1, r * 0.25, r * 0.12, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(r * 0.55 + face * r * 0.1, r * 0.25, r * 0.12, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function text(str, x, y, size, color = '#fff', align = 'center', weight = 800) {
+    ctx.font = `${weight} ${size}px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif`;
+    ctx.textAlign = align; ctx.textBaseline = 'middle';
+    ctx.lineWidth = Math.max(3, size / 7); ctx.strokeStyle = 'rgba(20,16,51,0.8)'; ctx.lineJoin = 'round';
+    ctx.strokeText(str, x, y);
+    ctx.fillStyle = color; ctx.fillText(str, x, y);
+  }
+
+  function drawHUD() {
+    ctx.fillStyle = 'rgba(10,8,30,0.55)';
+    ctx.fillRect(0, 0, W, HUD);
+    const small = W < 520;
+    const fs = small ? 18 : 24;
+    text('★ ' + score, 16, HUD / 2, fs, '#ffd84a', 'left');
+    // hearts
+    const hx0 = small ? W * 0.38 : W / 2 - 60;
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = i < lives ? '#ff5f8f' : 'rgba(255,255,255,0.15)';
+      if (i >= 3 && i >= lives) continue;
+      heartPath(hx0 + i * (small ? 22 : 28), HUD / 2 + 2, small ? 8 : 10); ctx.fill();
+    }
+    text('Lv ' + level, W - (small ? 70 : 84), HUD / 2, fs, '#8fe8ff', 'right');
+    // progress to next level
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(0, HUD - 4, W, 4);
+    ctx.fillStyle = '#ffd84a'; ctx.fillRect(0, HUD - 4, W * starsThisLevel / STARS_PER_LEVEL, 4);
+    // pause button
+    const pb = pauseBtn();
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    roundRect(pb.x, pb.y, pb.w, pb.h, 10); ctx.fill();
+    ctx.fillStyle = '#fff';
+    if (state === 'pause') {
+      ctx.beginPath(); ctx.moveTo(pb.x + 16, pb.y + 10); ctx.lineTo(pb.x + 32, pb.y + 20); ctx.lineTo(pb.x + 16, pb.y + 30); ctx.fill();
+    } else {
+      ctx.fillRect(pb.x + 14, pb.y + 10, 6, 20); ctx.fillRect(pb.x + 25, pb.y + 10, 6, 20);
+    }
+  }
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+
+  function drawPad() {
+    if (!isTouch) return;
+    ctx.save();
+    ctx.globalAlpha = padPointer !== null ? 0.55 : 0.32;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(pad.x, pad.y, pad.r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.9;
+    // arrows
+    ctx.fillStyle = '#2a2266';
+    const a = pad.r * 0.62, s = pad.r * 0.17;
+    const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+    for (const [dx, dy] of dirs) {
+      const cx = pad.x + dx * a, cy = pad.y + dy * a;
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * s, cy + dy * s);
+      ctx.lineTo(cx - dx * s * 0.6 + dy * s, cy - dy * s * 0.6 + dx * s);
+      ctx.lineTo(cx - dx * s * 0.6 - dy * s, cy - dy * s * 0.6 - dx * s);
+      ctx.closePath(); ctx.fill();
+    }
+    // knob
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = '#7ff0c4';
+    ctx.beginPath(); ctx.arc(pad.x + padVec.x * pad.r * 0.5, pad.y + padVec.y * pad.r * 0.5, pad.r * 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function overlay(alpha = 0.55) { ctx.fillStyle = `rgba(10,8,30,${alpha})`; ctx.fillRect(0, 0, W, H); }
+
+  function drawTitle(t) {
+    overlay(0.35);
+    const big = Math.min(72, W / 9);
+    text("Paulo's", W / 2, H * 0.24, big * 0.7, '#8fe8ff');
+    text('Star Dash', W / 2, H * 0.24 + big * 0.85, big, '#ffd84a');
+    const s = scale();
+    drawPaulo({}, W / 2, H * 0.5, 44 * s, Math.sin(t) > 0 ? 1 : -1, t * 6);
+    const fs = Math.min(22, W / 24);
+    text(isTouch ? 'Use the joystick to move Paulo' : 'Arrow keys (or WASD) to move', W / 2, H * 0.64, fs, '#fff', 'center', 600);
+    text('Grab the stars ★  Dodge the grumbles!', W / 2, H * 0.64 + fs * 1.6, fs, '#fff', 'center', 600);
+    if (Math.floor(t * 2) % 2 === 0)
+      text(isTouch ? 'Tap to start' : 'Press Space to start', W / 2, H * 0.8, fs * 1.3, '#7ff0c4');
+    if (best > 0) text('Best: ' + best, W / 2, H * 0.88, fs, '#ffd84a', 'center', 600);
+  }
+
+  function drawOver(t) {
+    overlay(0.6);
+    const fs = Math.min(64, W / 10);
+    text('Game Over', W / 2, H * 0.3, fs, '#ff8fb3');
+    text('Score: ' + score, W / 2, H * 0.3 + fs * 1.3, fs * 0.6, '#ffd84a');
+    text(newBest ? '★ New best! ★' : 'Best: ' + best, W / 2, H * 0.3 + fs * 2.2, fs * 0.45, newBest ? '#7ff0c4' : '#fff');
+    text('Reached level ' + level, W / 2, H * 0.3 + fs * 3, fs * 0.4, '#8fe8ff', 'center', 600);
+    if (Math.floor(t * 2) % 2 === 0)
+      text(isTouch ? 'Tap to play again' : 'Press Space to play again', W / 2, H * 0.75, fs * 0.5, '#7ff0c4');
+  }
+
+  function draw(t) {
+    ctx.save();
+    if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    drawBackground();
+    if (state === 'title') { ctx.restore(); drawTitle(t); return; }
+    for (const st of stars) drawStar(st);
+    for (const h of hearts) drawHeartPickup(h);
+    for (const g of grumbles) drawGrumble(g);
+    drawPaulo(player);
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.max);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    for (const f of floaters) { ctx.globalAlpha = Math.max(0, f.life); text(f.text, f.x, f.y, 20, f.color); }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    drawHUD();
+    if (levelBanner > 0 && state === 'play') {
+      ctx.globalAlpha = Math.min(1, levelBanner);
+      text('Level ' + level, W / 2, H * 0.4, Math.min(60, W / 9), '#ffd84a');
+      if (level > 1) text('A new grumble appears!', W / 2, H * 0.4 + 46, 20, '#fff', 'center', 600);
+      ctx.globalAlpha = 1;
+    }
+    if (state === 'play' || state === 'pause') drawPad();
+    if (state === 'pause') {
+      overlay(0.5);
+      text('Paused', W / 2, H * 0.42, Math.min(60, W / 9), '#fff');
+      text(isTouch ? 'Tap to keep going' : 'Press Space or P to keep going', W / 2, H * 0.42 + 50, 20, '#7ff0c4', 'center', 600);
+    }
+    if (state === 'over') drawOver(t);
+  }
+
+  // ---------- Main loop ----------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (state === 'play') update(dt);
+    else if (state === 'over') {
+      for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+      particles = particles.filter(p => p.life > 0);
+    }
+    draw(now / 1000);
+    requestAnimationFrame(frame);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(frame);
+
+  // Test hook (used by automated smoke tests)
+  window.__game = { get state() { return state; }, get score() { return score; }, get lives() { return lives; },
+                    get level() { return level; }, get player() { return player; }, get grumbles() { return grumbles; } };
+})();
+</script>
+</body>
+</html>
