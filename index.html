@@ -61,8 +61,8 @@
   // =====================================================================
   //  The map: a made-up, top-down San Francisco on a tile grid
   // =====================================================================
-  const T = 96, COLS = 45, ROWS = 45;
-  const BLD = 0, ROAD = 1, WATER = 2, HILL = 3, PARK = 4, BRIDGE = 5, LOMB = 6, FERRY = 7;
+  const T = 96, COLS = 45, ROWS = 61, OY = 16; // OY: rows added in the north (Mill Valley)
+  const BLD = 0, ROAD = 1, WATER = 2, HILL = 3, PARK = 4, BRIDGE = 5, LOMB = 6, FERRY = 7, HOUSE = 8;
   const map = new Uint8Array(COLS * ROWS);
   const inB = (c, r) => c >= 0 && r >= 0 && c < COLS && r < ROWS;
   const tileAt = (c, r) => inB(c, r) ? map[r * COLS + c] : -1;
@@ -73,42 +73,54 @@
   (function buildMap() {
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       let t;
-      if (r <= 5) t = HILL;                                   // Marin headlands
-      else if (r <= 11) t = WATER;                            // the Bay
-      else t = ((r - 12) % 4 === 0 || c % 4 === 0) ? ROAD : BLD; // city grid
+      if (r <= 21) t = HILL;                                  // Marin hills
+      else if (r <= 27) t = WATER;                            // the Golden Gate
+      else t = ((r - 28) % 4 === 0 || c % 4 === 0) ? ROAD : BLD; // city grid
       map[r * COLS + c] = t;
     }
     const set = (c, r, t) => { if (inB(c, r)) map[r * COLS + c] = t; };
-    for (let c = 6; c <= 30; c++) set(c, 3, ROAD);           // Marin road
-    for (let r = 3; r <= 5; r++) set(16, r, ROAD);
-    for (let r = 6; r <= 11; r++) set(16, r, BRIDGE);        // Golden Gate Bridge
-    for (let r = 29; r <= 39; r++) for (let c = 1; c <= 15; c++) if (r !== 32) set(c, r, PARK); // Golden Gate Park
-    for (let r = 37; r <= 43; r++) for (let c = 21; c <= 27; c++) if (tileAt(c, r) !== ROAD) set(c, r, HILL); // Twin Peaks
-    for (let r = 13; r <= 15; r++) for (let c = 37; c <= 39; c++) set(c, r, HILL); // Telegraph Hill
-    for (let r = 25; r <= 27; r++) for (let c = 29; c <= 31; c++) set(c, r, PARK); // Alamo Square
-    for (let r = 13; r <= 15; r++) set(26, r, LOMB);          // crooked street
-    for (let c = 42; c <= 44; c++) set(c, 11, FERRY);         // Ferry Building
+    for (let c = 6; c <= 30; c++) set(c, 19, ROAD);          // Marin road
+    for (let r = 19; r <= 21; r++) set(16, r, ROAD);
+    for (let r = 22; r <= 27; r++) set(16, r, BRIDGE);       // Golden Gate Bridge
+    for (let r = 45; r <= 55; r++) for (let c = 1; c <= 15; c++) if (r !== 48) set(c, r, PARK); // Golden Gate Park
+    for (let r = 53; r <= 59; r++) for (let c = 21; c <= 27; c++) if (tileAt(c, r) !== ROAD) set(c, r, HILL); // Twin Peaks
+    for (let r = 29; r <= 31; r++) for (let c = 37; c <= 39; c++) set(c, r, HILL); // Telegraph Hill
+    for (let r = 41; r <= 43; r++) for (let c = 29; c <= 31; c++) set(c, r, PARK); // Alamo Square
+    for (let r = 29; r <= 31; r++) set(26, r, LOMB);          // crooked street
+    for (let c = 42; c <= 44; c++) set(c, 27, FERRY);         // Ferry Building
+    // --- North of the Golden Gate: Highway 101 to Sausalito, Richardson Bay, Mill Valley ---
+    for (let r = 12; r <= 19; r++) set(20, r, ROAD);          // Highway 101 over the hills
+    for (let c = 0; c < COLS; c++) for (let r = 9; r <= 11; r++) set(c, r, WATER); // Richardson Bay
+    for (let r = 9; r <= 11; r++) set(20, r, BRIDGE);        // Richardson Bay Bridge
+    for (let r = 1; r <= 8; r++) for (let c = 12; c <= 28; c++) // Mill Valley town
+      set(c, r, (r === 1 || r === 4 || r === 7 || c % 4 === 0) ? ROAD : HOUSE);
+    set(20, 8, ROAD);
+    for (let c = 12; c <= 28; c++) set(c, 8, c === 20 ? ROAD : HILL);
   })();
 
   const CHECKPOINTS = [
-    { name: 'Coit Tower', c: 38, r: 16 },
-    { name: 'Lombard Street', c: 26, r: 14 },
-    { name: 'Golden Gate Bridge', c: 16, r: 8 },
-    { name: 'Marin Vista Point', c: 24, r: 3 },
-    { name: 'Golden Gate Park', c: 8, r: 32 },
-    { name: 'Painted Ladies', c: 30, r: 28 },
-    { name: 'Twin Peaks', c: 24, r: 40 },
-    { name: 'Ferry Building', c: 43, r: 12 },
+    { name: 'Coit Tower', c: 38, r: 32 },
+    { name: 'Lombard Street', c: 26, r: 30 },
+    { name: 'Golden Gate Bridge', c: 16, r: 24 },
+    { name: 'Marin Vista Point', c: 24, r: 19 },
+    { name: 'Golden Gate Park', c: 8, r: 48 },
+    { name: 'Painted Ladies', c: 30, r: 44 },
+    { name: 'Twin Peaks', c: 24, r: 56 },
+    { name: 'Ferry Building', c: 43, r: 28 },
+    { name: 'Mill Valley', c: 20, r: 4 },
+    { name: 'Richardson Bay Bridge', c: 20, r: 10 },
+    { name: 'Sausalito', c: 20, r: 15 },
+    { name: 'Mount Tam', c: 5, r: 9 },
   ];
   CHECKPOINTS.forEach(cp => { cp.x = (cp.c + 0.5) * T; cp.y = (cp.r + 0.5) * T; });
 
   // Hills: smooth bumps. Driving uphill slows you, downhill speeds you up.
   const HILLS = [
-    { name: 'Telegraph Hill', c: 38.5, r: 14.5, s: 2.5 },
-    { name: 'Russian Hill', c: 26.5, r: 15, s: 3.5 },
-    { name: 'Nob Hill', c: 34.5, r: 22.5, s: 3.5 },
-    { name: 'Twin Peaks', c: 24.5, r: 40.5, s: 5 },
-    { name: 'Alamo Square', c: 30.5, r: 26.5, s: 2.2 },
+    { name: 'Telegraph Hill', c: 38.5, r: 30.5, s: 2.5 },
+    { name: 'Russian Hill', c: 26.5, r: 31, s: 3.5 },
+    { name: 'Nob Hill', c: 34.5, r: 38.5, s: 3.5 },
+    { name: 'Twin Peaks', c: 24.5, r: 56.5, s: 5 },
+    { name: 'Alamo Square', c: 30.5, r: 42.5, s: 2.2 },
   ].map(h => ({ ...h, x: h.c * T, y: h.r * T, sig: h.s * T, A: 0.45 * h.s * T }));
   function hillGrad(x, y) {
     let gx = 0, gy = 0;
@@ -303,13 +315,17 @@
 
   // How tall the building on a tile is (also used to draw it in 3D)
   function bldHeight(c, r) {
-    if (c === 37 && r === 18) return 430; // Transamerica Pyramid
-    const victorian = r >= 25 && r <= 27 && c >= 33 && c <= 35;
-    const downtown = c >= 33 && r >= 16 && r <= 26;
+    if (c === 37 && r === 34) return 430; // Transamerica Pyramid
+    if (map[r * COLS + c] === HOUSE) return 42;
+    const victorian = r >= 41 && r <= 43 && c >= 33 && c <= 35;
+    const downtown = c >= 33 && r >= 32 && r <= 42;
     return victorian ? 55 : 45 + hash(c * 7, r * 3) * 110 + (downtown ? 60 + hash(r, c + 5) * 260 : 0);
   }
+  // Mount Tamalpais, west of Mill Valley
+  const TAM = { x: 5.5 * T, y: 4.5 * T, R: 5.2 * T, H: 380 };
+  const tamH = (x, y) => Math.max(0, TAM.H * (1 - Math.hypot(x - TAM.x, y - TAM.y) / TAM.R));
   // While flying, only buildings taller than you are in the way
-  const flyBlocked = (car, c, r) => !inB(c, r) || (map[r * COLS + c] === BLD && car.z < bldHeight(c, r) + 12) || (map[r * COLS + c] === FERRY && car.z < 160);
+  const flyBlocked = (car, c, r) => !inB(c, r) || ((map[r * COLS + c] === BLD || map[r * COLS + c] === HOUSE) && car.z < bldHeight(c, r) + 12) || (map[r * COLS + c] === FERRY && car.z < 160) || (map[r * COLS + c] === HILL && car.z < tamH((c + 0.5) * T, (r + 0.5) * T) + 10);
 
   function collideTiles(car) {
     const r = car.rad;
@@ -376,7 +392,7 @@
   function randomRoadTile(minDistFrom, minD) {
     for (let i = 0; i < 200; i++) {
       const t = roadTiles[(Math.random() * roadTiles.length) | 0];
-      if (t[1] < 12) continue;
+      if (t[1] < 28) continue;
       if (minDistFrom && Math.hypot((t[0] + 0.5) * T - minDistFrom.x, (t[1] + 0.5) * T - minDistFrom.y) < minD) continue;
       return t;
     }
@@ -403,7 +419,7 @@
   let timesPulled = 0, timesEscaped = 0;
 
   function spawnCop(near) {
-    const t = near ? randomRoadTile(near, 900) : randomRoadTile({ x: 43 * T, y: 12 * T }, 900);
+    const t = near ? randomRoadTile(near, 900) : randomRoadTile({ x: 43 * T, y: 28 * T }, 900);
     const cop = makeCar(POLICE, (t[0] + 0.5) * T, (t[1] + 0.5) * T, rand(-3, 3), { mode: 'patrol', isCop: true });
     newWanderTarget(cop);
     return cop;
@@ -411,7 +427,7 @@
   function initTraffic() {
     civs = [];
     for (let i = 0; i < 12; i++) {
-      const t = randomRoadTile({ x: 43 * T, y: 12 * T }, 500);
+      const t = randomRoadTile({ x: 43 * T, y: 28 * T }, 500);
       const spec = { name: 'Car', shape: i % 5 === 0 ? 'van' : 'car', color: CIV_COLORS[i % CIV_COLORS.length], trim: '#ddd',
         maxSp: rand(200, 260), accel: 250, turn: 2.6, grip: 8, mass: i % 5 === 0 ? 1.8 : 1.1,
         len: i % 5 === 0 ? 52 : 44, wid: i % 5 === 0 ? 25 : 22, stealth: 1 };
@@ -424,7 +440,7 @@
   }
 
   function resetRace() {
-    const y = 12.5 * T;
+    const y = 28.5 * T;
     player = makeCar(VEHICLES[carIndex], 43.4 * T, y, Math.PI, { isPlayer: true, cp: 0 });
     const pool = VEHICLES.filter((v, i) => i !== carIndex && v.id !== 'trolley');
     const pick = () => pool.splice((Math.random() * pool.length) | 0, 1)[0];
@@ -643,6 +659,40 @@
   }
 
   // =====================================================================
+  //  Hidden coins. [col, row, height]: 15 = on the road, 75 = jump for it,
+  //  'roof' or a big number = up high, only the jet can reach it.
+  // =====================================================================
+  const COIN_SPOTS = [
+    // around the city
+    [0, 28, 15], [44, 60, 15], [0, 60, 15], [44, 44, 15], [26, 29, 15], [26, 31, 15], [32, 30, 15],
+    [2, 48, 15], [14, 48, 15], [24, 56, 15], [36, 48, 15], [8, 40, 15], [40, 56, 15], [4, 36, 15], [28, 52, 15],
+    // jump for these
+    [8, 36, 75], [20, 40, 75], [36, 52, 75], [40, 32, 75], [12, 56, 75], [44, 36, 75],
+    // bridges and Marin
+    [16, 22, 15], [16, 27, 75], [24, 19, 15], [6, 19, 15], [30, 19, 15], [20, 14, 15], [20, 10, 75],
+    // Mill Valley
+    [20, 1, 15], [12, 7, 15], [28, 4, 15], [16, 4, 15], [24, 7, 15], [12, 1, 15], [28, 1, 75], [20, 5, 75],
+    // up high: jet only
+    [37, 34, 452], [35, 37, 'roof'], [39, 41, 'roof'], [34, 33, 'roof'], [38, 30, 178], [26, 54, 322],
+    [43, 27, 188], [16, 23, 258], [5, 4, 405],
+  ];
+  const coins = COIN_SPOTS.map(([c, r, z], id) => ({ id, x: (c + 0.5) * T, y: (r + 0.5) * T, z: z === 'roof' ? bldHeight(c, r) + 25 : z, taken: false }));
+  const coinsFound = new Set();
+  try { JSON.parse(localStorage.getItem('sf-coins') || '[]').forEach(i => coinsFound.add(i)); } catch (e) {}
+  coins.forEach(k => { k.taken = coinsFound.has(k.id); });
+  function checkCoins() {
+    for (const k of coins) {
+      if (k.taken || Math.hypot(k.x - player.x, k.y - player.y) > 44 || Math.abs(player.z + 12 - k.z) > 45) continue;
+      k.taken = true; coinsFound.add(k.id); saveLS('sf-coins', JSON.stringify([...coinsFound]));
+      beep(1319, 0.08, 'square', 0.07); setTimeout(() => beep(1760, 0.14, 'square', 0.07), 70);
+      for (let i = 0; i < 8; i++) particles.push({ x: k.x, y: k.y, vx: rand(-120, 120), vy: rand(-120, 120), life: 0.5, size: 4, gold: true });
+      if (coinsFound.size === coins.length) showBanner('🏆 ALL COINS FOUND! 🏆', `You found all ${coins.length} hidden coins!`, '#ffd166', 4);
+      else flash(`🪙 Coin! ${coinsFound.size} / ${coins.length}`, '#ffd166');
+    }
+  }
+  function resetCoins() { coinsFound.clear(); coins.forEach(k => { k.taken = false; }); saveLS('sf-coins', '[]'); }
+
+  // =====================================================================
   //  Update
   // =====================================================================
   function progressOf(car) {
@@ -689,6 +739,7 @@
     const pc = racing && !player.finished ? (window.__game.autopilot ? autopilot(dt) : playerControls()) : { thr: player.finished ? -1 : 0, steer: 0 };
     const hit = drive(player, pc.thr, pc.steer, dt);
     if (hit > 200) { beep(120, 0.15, 'square', Math.min(0.15, hit / 2500)); smoke(player.x, player.y, 6); }
+    if (racing) checkCoins();
     if (false && reachCheckpoint(player)) {
       beep(988, 0.1, 'triangle'); setTimeout(() => beep(1319, 0.15, 'triangle'), 80);
       if (player.finished) finishRace();
@@ -890,7 +941,7 @@
           ctx.fillStyle = 'rgba(255,255,255,0.55)';
           for (let i = 14; i < T - 10; i += 14) { ctx.fillRect(x + i, y + 2, 7, 10); ctx.fillRect(x + i, y + T - 12, 7, 10); ctx.fillRect(x + 2, y + i, 10, 7); ctx.fillRect(x + T - 12, y + i, 10, 7); }
         }
-        if (c === 32 && r >= 12 && v) { // cable car tracks
+        if (c === 32 && r >= 28 && v) { // cable car tracks
           ctx.fillStyle = 'rgba(30,30,30,0.6)';
           ctx.fillRect(x + T / 2 + 12, y, 3, T); ctx.fillRect(x + T / 2 + 30, y, 3, T);
         }
@@ -901,7 +952,7 @@
         const inL = isRoadish(c - 1, r) ? 10 : 2, inR = isRoadish(c + 1, r) ? 10 : 2;
         const inT = isRoadish(c, r - 1) ? 10 : 2, inB2 = isRoadish(c, r + 1) ? 10 : 2;
         const bw = T - inL - inR, bh = T - inT - inB2;
-        const victorian = r >= 25 && r <= 27 && c >= 33 && c <= 35;
+        const victorian = r >= 41 && r <= 43 && c >= 33 && c <= 35;
         ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(x + inL + 6, y + inT + 6, bw, bh);
         if (victorian) {
           const n = 3, hw = bw / n;
@@ -933,7 +984,7 @@
         ctx.fillStyle = '#7fb35a'; ctx.fillRect(x, y, T, T);
         ctx.fillStyle = 'rgba(40,90,30,0.35)';
         for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(x + hash(c, r + i) * T, y + hash(r, c + i) * T, 6 + 6 * hash(c + i, r), 0, 7); ctx.fill(); }
-        if (c === 38 && r === 14) { // Coit Tower
+        if (c === 38 && r === 30) { // Coit Tower
           ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(x + T / 2 + 8, y + T / 2 + 8, 22, 0, 7); ctx.fill();
           ctx.fillStyle = '#f3efe6'; ctx.beginPath(); ctx.arc(x + T / 2, y + T / 2, 22, 0, 7); ctx.fill();
           ctx.fillStyle = '#c9c2b2'; ctx.beginPath(); ctx.arc(x + T / 2, y + T / 2, 12, 0, 7); ctx.fill();
@@ -952,12 +1003,19 @@
       }
       case BRIDGE: {
         ctx.fillStyle = '#2f78c4'; ctx.fillRect(x, y, T, T);
+        if (r < OY) { // Richardson Bay Bridge: plain concrete
+          ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(x + 6, y, T - 4, T);
+          ctx.fillStyle = '#b8b8b0'; ctx.fillRect(x, y, T, T);
+          ctx.fillStyle = '#50565f'; ctx.fillRect(x + 8, y, T - 16, T);
+          ctx.fillStyle = '#f2c94c'; for (let i = 8; i < T; i += 32) ctx.fillRect(x + T / 2 - 2, y + i, 4, 16);
+          break;
+        }
         ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(x + 6, y, T - 4, T);
         ctx.fillStyle = '#c1440e'; ctx.fillRect(x, y, T, T);
         ctx.fillStyle = '#50565f'; ctx.fillRect(x + 10, y, T - 20, T);
         ctx.fillStyle = '#f2c94c'; for (let i = 8; i < T; i += 32) ctx.fillRect(x + T / 2 - 2, y + i, 4, 16);
         ctx.fillStyle = '#e8622c'; ctx.fillRect(x + 2, y, 4, T); ctx.fillRect(x + T - 6, y, 4, T); // cables
-        if (r === 7 || r === 10) { // towers
+        if (r === 23 || r === 26) { // towers
           ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(x - 10, y + T / 2 - 4, T + 26, 24);
           ctx.fillStyle = '#a8380b'; ctx.fillRect(x - 14, y + T / 2 - 10, 22, 22); ctx.fillRect(x + T - 8, y + T / 2 - 10, 22, 22);
           ctx.fillStyle = '#c1440e'; ctx.fillRect(x - 14, y + T / 2 - 10, T + 28, 6);
@@ -973,6 +1031,13 @@
           ctx.fillStyle = '#ff6fa3';
           for (let k = 0; k < 4; k++) ctx.fillRect((left ? x : x + T * 0.55) + 5 + k * 10, y + i * 24 + 8, 4, 4);
         }
+        break;
+      }
+      case HOUSE: { // Mill Valley: wooden houses among the redwoods
+        ctx.fillStyle = '#6f8f4e'; ctx.fillRect(x, y, T, T);
+        ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(x + 22, y + 22, T - 36, T - 36);
+        ctx.fillStyle = ['#8b5a3c', '#a0522d', '#6b4f3a', '#b08968'][(hash(c, r) * 4) | 0]; ctx.fillRect(x + 16, y + 16, T - 36, T - 36);
+        ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 16, y + 16, (T - 36) / 2, T - 36);
         break;
       }
       case FERRY: {
@@ -1143,9 +1208,18 @@
     for (const cp of CHECKPOINTS) text(cp.name, cp.x, cp.y - 70, 18, '#ffffff', 'center', 800);
     for (const h of HILLS) if (h.name !== 'Twin Peaks') text(h.name, h.x, h.y + 40, 14, 'rgba(255,255,255,0.8)', 'center', 700);
 
+    for (const k of coins) {
+      if (k.taken) continue;
+      const sc = 1 + (k.z - 15) / 500, spin = Math.abs(Math.cos(now * 3 + k.id));
+      ctx.save(); ctx.translate(k.x, k.y); ctx.scale(sc * Math.max(0.2, spin), sc);
+      ctx.fillStyle = '#b8860b'; ctx.beginPath(); ctx.arc(0, 0, 15, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(0, 0, 12, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff3b0'; ctx.fillRect(-2, -7, 4, 14);
+      ctx.restore();
+    }
     for (const p of particles) {
       ctx.globalAlpha = Math.max(0, p.life);
-      ctx.fillStyle = '#ddd'; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 7); ctx.fill();
+      ctx.fillStyle = p.gold ? '#ffd34d' : '#ddd'; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 7); ctx.fill();
     }
     ctx.globalAlpha = 1;
     for (const car of all) if (!car.isPlayer || state !== 'title') drawCar(car, now);
@@ -1170,13 +1244,14 @@
   (() => {
     const m = mini.getContext('2d');
     if (!m) return;
-    const col = { [BLD]: '#bdb6a6', [ROAD]: '#4b5563', [WATER]: '#2f78c4', [HILL]: '#7fb35a', [PARK]: '#5aa64a', [BRIDGE]: '#c1440e', [LOMB]: '#9c5a3c', [FERRY]: '#efe6d2' };
+    const col = { [HOUSE]: '#8b5a3c', [BLD]: '#bdb6a6', [ROAD]: '#4b5563', [WATER]: '#2f78c4', [HILL]: '#7fb35a', [PARK]: '#5aa64a', [BRIDGE]: '#c1440e', [LOMB]: '#9c5a3c', [FERRY]: '#efe6d2' };
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { m.fillStyle = col[map[r * COLS + c]]; m.fillRect(c * 3, r * 3, 3, 3); }
   })();
   function drawMinimap(now) {
     const s = clamp(Math.min(W, H) * 0.24, 110, 170), x = W - s - 12, y = 60;
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'; roundRect(x - 4, y - 4, s + 8, s + 8, 8); ctx.fill();
-    ctx.drawImage(mini, x, y, s, s);
+    const sh = s * ROWS / COLS;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; roundRect(x - 4, y - 4, s + 8, sh + 8, 8); ctx.fill();
+    ctx.drawImage(mini, x, y, s, sh);
     const k = s / (COLS * T);
     const dot = (car, color, r) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x + car.x * k, y + car.y * k, r, 0, 7); ctx.fill(); };
     if (false) {
@@ -1226,12 +1301,14 @@
   }
 
   function drawTitle(now) {
-    const w = Math.min(460, W - 32), h = Math.min(H - 40, 560), x = (W - w) / 2, y = (H - h) / 2;
+    const w = Math.min(460, W - 32), h = Math.min(H - 40, 580), x = (W - w) / 2, y = (H - h) / 2;
     panel(x, y, w, h);
     text('SF STREET RACE', W / 2, y + 40, Math.min(38, w / 11), '#ffd166');
     text('Drive anywhere in the city. Outrun the cops.', W / 2, y + 74, Math.min(16, w / 26), '#e6edf3', 'center', 600);
-    const end = drawGaragePicker(W / 2, y + 115, w, now);
+    const end = drawGaragePicker(W / 2, y + 135, w, now);
     button(x + 30, Math.min(end + 22, y + h - 72), w - 60, 56, 'START DRIVING', resetRace);
+    text(`🪙 Coins found: ${coinsFound.size} / ${coins.length}`, W / 2, y + 100, 15, '#ffd166', 'center', 800);
+    if (coinsFound.size) { buttons.push({ x: W / 2 + 110, y: y + 88, w: 70, h: 26, action: () => { if (confirm('Hide all the coins again?')) resetCoins(); } }); text('reset', W / 2 + 145, y + 101, 12, '#c9d1d9', 'center', 700); }
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
     text(help, W / 2, y + h - 2 + 18 < H ? y + h + 18 : y + h - 10, 14, '#e6edf3', 'center', 600);
     if (false) text('Best time: ' + fmtTime(bestTime), W / 2, y - 16 > 10 ? y - 16 : y + 12, 15, '#ffd166', 'center', 700);
@@ -1250,7 +1327,8 @@
     // top bar
     ctx.fillStyle = 'rgba(10,14,22,0.55)'; ctx.fillRect(0, 0, W, 52);
     text('🏁 ' + fmtTime(raceTime), 16, 27, small ? 18 : 22, '#ffffff', 'left', 700);
-    text(`Escaped: ${timesEscaped}   Pulled over: ${timesPulled}`, W / 2 - (small ? 20 : 0), 27, small ? 13 : 17, '#ffd166', 'center', 700);
+    text(`🪙 ${coinsFound.size}/${coins.length}`, small ? 112 : 140, 27, small ? 16 : 20, '#ffd166', 'left', 800);
+    text(`Escaped: ${timesEscaped}   Pulled over: ${timesPulled}`, W / 2 + (small ? 30 : 40), 27, small ? 13 : 17, '#ffd166', 'center', 700);
     // pause + mute buttons
     buttons.push({ x: W - 56, y: 6, w: 46, h: 40, action: togglePause });
     ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(W - 56, 6, 46, 40, 10); ctx.fill();
@@ -1392,7 +1470,7 @@
     // camera
     if (state === 'title' || (state === 'garage' && garageFrom === 'title')) {
       const t = titleCam.t * 0.05;
-      camX = (24 + Math.cos(t) * 12) * T; camY = (20 + Math.sin(t * 1.3) * 10) * T; camZoom = zoom; camRot = 0;
+      camX = (24 + Math.cos(t) * 12) * T; camY = (36 + Math.sin(t * 1.3) * 10) * T; camZoom = zoom; camRot = 0;
     } else {
       const v = VIEWS[viewMode];
       camZoom += (zoom * (v.zoom || 1) - camZoom) * 0.08;
@@ -1448,12 +1526,31 @@
     canvas.style.zIndex = '1';
     const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#a9d8f2');
-    scene.fog = new THREE.Fog('#c4e4f5', 1500, 3600);
+    const HORIZON = '#d3e9f6';
+    scene.background = new THREE.Color(HORIZON);
+    scene.fog = new THREE.Fog(HORIZON, 1500, 3600);
     const camera = new THREE.PerspectiveCamera(60, 1, 4, 7000);
-    scene.add(new THREE.HemisphereLight('#ffffff', '#5d6b4c', 0.8));
-    const sun = new THREE.DirectionalLight('#fff3dd', 0.8); sun.position.set(-0.6, 1, -0.4); scene.add(sun);
+    scene.add(new THREE.HemisphereLight('#e8f4ff', '#56603f', 0.75));
+    // Sun with real shadows (the shadow box follows the player)
+    const sun = new THREE.DirectionalLight('#fff1d6', 0.85);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -800, right: 800, top: 800, bottom: -800, near: 10, far: 4000 });
+    sun.shadow.bias = -0.0008;
+    scene.add(sun); scene.add(sun.target);
+    // Sky: blue overhead fading to pale at the horizon
+    const skyGeo = new THREE.SphereGeometry(6500, 32, 16), skyCols = [];
+    const skyTop = new THREE.Color('#3b82d4'), skyHor = new THREE.Color(HORIZON);
+    for (let i = 0; i < skyGeo.attributes.position.count; i++) {
+      const c = skyHor.clone().lerp(skyTop, Math.pow(clamp(skyGeo.attributes.position.getY(i) / 6500, 0, 1), 0.55));
+      skyCols.push(c.r, c.g, c.b);
+    }
+    skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(skyCols, 3));
+    const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+    sky.renderOrder = -1; scene.add(sky);
     const Wm = COLS * T, Hm = ROWS * T;
 
     // Ground: the 2D map painted onto a hilly surface
@@ -1464,84 +1561,161 @@
     ctx = saved;
     const groundTex = new THREE.CanvasTexture(tex);
     groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const gg = new THREE.PlaneGeometry(Wm, Hm, 150, 150);
+    const gg = new THREE.PlaneGeometry(Wm, Hm, HEIGHT_K ? 150 : 1, HEIGHT_K ? 150 : 1); // flat city: 2 triangles
     gg.rotateX(-Math.PI / 2); gg.translate(Wm / 2, 0, Hm / 2);
     const pos = gg.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setY(i, groundH(pos.getX(i), pos.getZ(i)));
     gg.computeVertexNormals();
-    scene.add(new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ map: groundTex })));
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshLambertMaterial({ color: '#2a6db3' }));
+    const ground = new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ map: groundTex }));
+    ground.receiveShadow = true; scene.add(ground);
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshPhongMaterial({ color: '#2a6db3', specular: '#9fc9ff', shininess: 60 }));
     sea.rotation.x = -Math.PI / 2; sea.position.set(Wm / 2, -2, Hm / 2); scene.add(sea);
 
     // Buildings (one instanced mesh = fast on iPad)
     const blds = [];
-    const SPECIAL = new Set(['37,18']); // Transamerica Pyramid sits here
+    const SPECIAL = new Set(['37,34']); // Transamerica Pyramid sits here
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       if (map[r * COLS + c] !== BLD || SPECIAL.has(c + ',' + r)) continue;
       const inL = isRoadish(c - 1, r) ? 10 : 2, inR = isRoadish(c + 1, r) ? 10 : 2;
       const inT = isRoadish(c, r - 1) ? 10 : 2, inB2 = isRoadish(c, r + 1) ? 10 : 2;
-      const victorian = r >= 25 && r <= 27 && c >= 33 && c <= 35;
-      const downtown = c >= 33 && r >= 16 && r <= 26;
-      const h = bldHeight(c, r); void downtown;
+      const victorian = r >= 41 && r <= 43 && c >= 33 && c <= 35;
+      const h = bldHeight(c, r);
       const x = c * T + inL, z = r * T + inT, w = T - inL - inR, d = T - inT - inB2;
       const color = victorian ? VICTORIAN[(c * 3 + r) % VICTORIAN.length] : PASTELS[(hash(c, r) * PASTELS.length) | 0];
       blds.push({ x: x + w / 2, z: z + d / 2, w, d, h, color, base: groundH(x + w / 2, z + d / 2) - 8 });
     }
-    // Simple window texture shared by all buildings
-    const wc = document.createElement('canvas'); wc.width = wc.height = 64;
-    const wx = wc.getContext('2d'); wx.fillStyle = '#fff'; wx.fillRect(0, 0, 64, 64);
-    wx.fillStyle = '#8fa3b8'; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) wx.fillRect(4 + i * 16, 4 + j * 16, 9, 10);
+    // Window texture: 4 floors x 4 windows, some lit, repeated up each building
+    const wc = document.createElement('canvas'); wc.width = wc.height = 128;
+    const wx = wc.getContext('2d'); wx.fillStyle = '#ffffff'; wx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      const gx = 8 + i * 32, gy = 8 + j * 32;
+      const lit = hash(i + 7, j + 3) > 0.8;
+      const g = wx.createLinearGradient(gx, gy, gx + 16, gy + 20);
+      g.addColorStop(0, lit ? '#fff1b8' : '#a9c4dc'); g.addColorStop(1, lit ? '#f2c96b' : '#4f6378');
+      wx.fillStyle = g; wx.fillRect(gx, gy, 16, 20);
+      wx.fillStyle = 'rgba(0,0,0,0.25)'; wx.fillRect(gx - 2, gy + 20, 20, 3); // window sill
+    }
     const winTex = new THREE.CanvasTexture(wc);
-    const bgeo = new THREE.BoxGeometry(1, 1, 1); bgeo.translate(0, 0.5, 0);
-    // roofs (top face) get plain colour: blank out their UVs to a white corner
-    const uv = bgeo.attributes.uv; for (let i = 8; i < 12; i++) uv.setXY(i, 0.01, 0.99);
-    const bmesh = new THREE.InstancedMesh(bgeo, [
-      new THREE.MeshLambertMaterial({ map: winTex }),
-    ][0], blds.length);
+    winTex.wrapS = winTex.wrapT = THREE.RepeatWrapping;
+    winTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const bmat = new THREE.MeshLambertMaterial({ map: winTex });
     const m4 = new THREE.Matrix4(), col = new THREE.Color();
-    blds.forEach((b, i) => { m4.makeScale(b.w, b.h, b.d); m4.setPosition(b.x, b.base, b.z); bmesh.setMatrixAt(i, m4); bmesh.setColorAt(i, col.set(b.color)); });
-    scene.add(bmesh);
+    const buckets = new Map(); // group buildings by height so windows are the same size on every floor
+    for (const b of blds) { const hb = Math.max(40, Math.round(b.h / 20) * 20); (buckets.get(hb) || buckets.set(hb, []).get(hb)).push(b); }
+    for (const [hb, list] of buckets) {
+      const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        if (i >= 8 && i < 16) uv.setXY(i, 0.02, 0.98); // roof and floor: plain colour
+        else uv.setXY(i, uv.getX(i) * 2.6, uv.getY(i) * hb / 88);
+      }
+      const im = new THREE.InstancedMesh(geo, bmat, list.length);
+      list.forEach((b, i) => { m4.makeScale(b.w, hb, b.d); m4.setPosition(b.x, b.base, b.z); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(b.color)); });
+      im.castShadow = true; im.receiveShadow = true;
+      scene.add(im);
+    }
+    // Mill Valley houses: wooden walls with pointy roofs
+    const houses = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (map[r * COLS + c] === HOUSE) houses.push([c, r]);
+    const hgeo = new THREE.BoxGeometry(1, 1, 1); hgeo.translate(0, 0.5, 0);
+    const hmesh = new THREE.InstancedMesh(hgeo, new THREE.MeshLambertMaterial(), houses.length);
+    const rgeo = new THREE.ConeGeometry(0.75, 1, 4); rgeo.rotateY(Math.PI / 4); rgeo.translate(0, 0.5, 0);
+    const rmesh = new THREE.InstancedMesh(rgeo, new THREE.MeshLambertMaterial(), houses.length);
+    houses.forEach(([c, r], i) => {
+      const x = (c + 0.5) * T, z = (r + 0.5) * T, w = 46 + hash(c, r) * 14;
+      m4.makeScale(w, 30, w); m4.setPosition(x, 0, z); hmesh.setMatrixAt(i, m4);
+      hmesh.setColorAt(i, col.set(['#9c6b47', '#b07d52', '#7d5a3f', '#c9b18a', '#6e7f5c'][(hash(r, c) * 5) | 0]));
+      m4.makeScale(w * 1.2, 22, w * 1.2); m4.setPosition(x, 30, z); rmesh.setMatrixAt(i, m4);
+      rmesh.setColorAt(i, col.set(['#4a3b33', '#5a4636', '#3d4a3a'][(hash(c + 3, r) * 3) | 0]));
+    });
+    for (const m of [hmesh, rmesh]) { m.castShadow = true; m.receiveShadow = true; scene.add(m); }
 
     // Trees in parks and on the hills
     const trees = [];
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
       const t = map[r * COLS + c];
       if (t === PARK) for (let i = 0; i < 3; i++) trees.push([c * T + 14 + hash(c, r + i * 7) * (T - 28), r * T + 14 + hash(r + i * 7, c) * (T - 28)]);
-      if (t === HILL && hash(c + 99, r) > 0.55 && !(c === 38 && r === 14)) trees.push([c * T + hash(c, r) * T, r * T + hash(r, c) * T]);
+      if (t === HILL && hash(c + 99, r) > 0.55 && !(c === 38 && r === 30)) trees.push([c * T + hash(c, r) * T, r * T + hash(r, c) * T]);
     }
-    const tmesh = new THREE.InstancedMesh(new THREE.SphereGeometry(15, 8, 6), new THREE.MeshLambertMaterial({ color: '#2f7d32' }), trees.length);
-    trees.forEach(([x, z], i) => { m4.makeScale(1, 1.2, 1); m4.setPosition(x, groundH(x, z) + 14, z); tmesh.setMatrixAt(i, m4); });
-    scene.add(tmesh);
+    const leafy = trees.filter(([x, z]) => z >= OY * T + 6 * T), redwoods = trees.filter(([x, z]) => z < OY * T + 6 * T);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { // extra redwoods around Mill Valley and on the hills up north
+      const t = map[r * COLS + c];
+      if (r < OY + 6 && (t === HILL || t === HOUSE) && Math.hypot((c + 0.5) * T - TAM.x, (r + 0.5) * T - TAM.y) > TAM.R * 0.75)
+        for (let i = 0; i < 1; i++) redwoods.push(t === HOUSE ? [c * T + 8 + i * 70, r * T + 10] : [c * T + hash(c * 3 + i, r) * T, r * T + hash(r, c * 3 + i) * T]);
+    }
+    const trunkGeo = new THREE.CylinderGeometry(2.5, 3.5, 1, 6); trunkGeo.translate(0, 0.5, 0);
+    const trunkMat = new THREE.MeshLambertMaterial({ color: '#6b4a2f' });
+    const leafGeo = new THREE.IcosahedronGeometry(16, 0);
+    const leafMesh = new THREE.InstancedMesh(leafGeo, new THREE.MeshLambertMaterial({ flatShading: true }), leafy.length);
+    const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, leafy.length + redwoods.length);
+    leafy.forEach(([x, z], i) => {
+      const s2 = 0.8 + hash(i, 5) * 0.5, g = groundH(x, z);
+      m4.makeScale(s2, s2 * 1.15, s2); m4.setPosition(x, g + 22 * s2, z); leafMesh.setMatrixAt(i, m4);
+      leafMesh.setColorAt(i, col.set(['#2f7d32', '#3a8f3a', '#2b6b2e', '#4c9a3f'][(hash(i, 9) * 4) | 0]));
+      m4.makeScale(1, 12 * s2, 1); m4.setPosition(x, g, z); trunkMesh.setMatrixAt(i, m4);
+    });
+    const redGeo = new THREE.ConeGeometry(15, 1, 6); redGeo.translate(0, 0.5, 0);
+    const redMesh = new THREE.InstancedMesh(redGeo, new THREE.MeshLambertMaterial({ flatShading: true }), redwoods.length);
+    redwoods.forEach(([x, z], i) => {
+      const h2 = 70 + hash(i, 11) * 70, g = groundH(x, z);
+      m4.makeScale(1 + h2 / 200, h2, 1 + h2 / 200); m4.setPosition(x, g + 10, z); redMesh.setMatrixAt(i, m4);
+      redMesh.setColorAt(i, col.set(['#1f4d2b', '#245c32', '#2d6a3a'][(hash(i, 4) * 3) | 0]));
+      m4.makeScale(1.3, 14, 1.3); m4.setPosition(x, g, z); trunkMesh.setMatrixAt(leafy.length + i, m4);
+    });
+    for (const m of [leafMesh, redMesh, trunkMesh]) { m.castShadow = true; scene.add(m); }
 
-    const L = (geo, color, x, y, z) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); scene.add(m); return m; };
+    // Mount Tamalpais
+    { const geo = new THREE.ConeGeometry(TAM.R, TAM.H, 28, 4); geo.translate(0, TAM.H / 2, 0);
+      const p2 = geo.attributes.position; // make it a bit lumpy so it looks like a real mountain
+      for (let i = 0; i < p2.count; i++) if (p2.getY(i) > 5 && p2.getY(i) < TAM.H - 5) { p2.setX(i, p2.getX(i) * (0.85 + hash(i, 1) * 0.3)); p2.setZ(i, p2.getZ(i) * (0.85 + hash(1, i) * 0.3)); }
+      geo.computeVertexNormals();
+      const tam = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: '#6f9550', flatShading: true }));
+      tam.position.set(TAM.x, -2, TAM.y); tam.castShadow = true; tam.receiveShadow = true; scene.add(tam); }
+
+    // Street lamps at city intersections
+    const lamps = [];
+    for (let r = OY + 12; r < ROWS; r += 4) for (let c = 0; c < COLS; c += 4)
+      if (isRoadish(c, r)) for (const [dx, dz] of [[-46, -46], [46, 46]]) lamps.push([(c + 0.5) * T + dx, (r + 0.5) * T + dz]);
+    const poleGeo = new THREE.CylinderGeometry(1.2, 1.6, 44, 6); poleGeo.translate(0, 22, 0);
+    const poleMesh = new THREE.InstancedMesh(poleGeo, new THREE.MeshLambertMaterial({ color: '#3d434b' }), lamps.length);
+    const bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(3.5, 5, 3), new THREE.MeshBasicMaterial({ color: '#fff4cc' }), lamps.length);
+    lamps.forEach(([x, z], i) => { m4.makeTranslation(x, 0, z); poleMesh.setMatrixAt(i, m4); m4.makeTranslation(x, 45, z); bulbMesh.setMatrixAt(i, m4); });
+    poleMesh.castShadow = true; scene.add(poleMesh); scene.add(bulbMesh);
+
+    // Coins
+    const coinGeo = new THREE.CylinderGeometry(15, 15, 3.5, 24); coinGeo.rotateX(Math.PI / 2);
+    const coinMat = new THREE.MeshPhongMaterial({ color: '#ffc928', emissive: '#6b4a00', specular: '#ffffff', shininess: 90 });
+    const coinMeshes = coins.map(k => { const m = new THREE.Mesh(coinGeo, coinMat); m.position.set(k.x, groundH(k.x, k.y) + k.z, k.y); m.castShadow = true; scene.add(m); return m; });
+
+    const L = (geo, color, x, y, z) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); m.castShadow = true; scene.add(m); return m; };
     // Coit Tower
-    { const x = 38.5 * T, z = 14.5 * T, g = groundH(x, z); L(new THREE.CylinderGeometry(15, 18, 150, 16), '#f3efe6', x, g + 75, z); L(new THREE.CylinderGeometry(18, 18, 8, 16), '#d8d0c0', x, g + 150, z); }
+    { const x = 38.5 * T, z = 30.5 * T, g = groundH(x, z); L(new THREE.CylinderGeometry(15, 18, 150, 16), '#f3efe6', x, g + 75, z); L(new THREE.CylinderGeometry(18, 18, 8, 16), '#d8d0c0', x, g + 150, z); }
     // Transamerica Pyramid
-    { const x = 37.5 * T, z = 18.5 * T, g = groundH(x, z); const m = L(new THREE.ConeGeometry(42, 420, 4), '#f1f1ee', x, g + 210, z); m.rotation.y = Math.PI / 4; }
+    { const x = 37.5 * T, z = 34.5 * T, g = groundH(x, z); const m = L(new THREE.ConeGeometry(42, 420, 4), '#f1f1ee', x, g + 210, z); m.rotation.y = Math.PI / 4; }
     // Sutro Tower on Twin Peaks
-    { const x = 26.5 * T, z = 38.5 * T, g = groundH(x, z);
+    { const x = 26.5 * T, z = 54.5 * T, g = groundH(x, z);
       for (const [dx, dz] of [[-14, 0], [10, -12], [10, 12]]) L(new THREE.CylinderGeometry(2.5, 4, 300, 6), '#d62828', x + dx, g + 150, z + dz);
       for (const y of [120, 200, 270]) L(new THREE.BoxGeometry(34, 5, 34), y === 200 ? '#ffffff' : '#d62828', x, g + y, z); }
     // Ferry Building
-    { L(new THREE.BoxGeometry(3 * T - 6, 50, T - 24), '#efe6d2', 43.5 * T, 25, 11 * T + 12 + (T - 24) / 2);
-      L(new THREE.BoxGeometry(30, 150, 30), '#e2d6bd', 43.5 * T, 75, 11.6 * T);
-      L(new THREE.ConeGeometry(18, 30, 4), '#7a8a7a', 43.5 * T, 165, 11.6 * T); }
+    { L(new THREE.BoxGeometry(3 * T - 6, 50, T - 24), '#efe6d2', 43.5 * T, 25, 27 * T + 12 + (T - 24) / 2);
+      L(new THREE.BoxGeometry(30, 150, 30), '#e2d6bd', 43.5 * T, 75, 27.6 * T);
+      L(new THREE.ConeGeometry(18, 30, 4), '#7a8a7a', 43.5 * T, 165, 27.6 * T); }
     // Golden Gate Bridge: towers, railings and cables
     { const red = '#c1440e', x0 = 16 * T, x1 = 17 * T;
-      for (const r of [7.5, 10.5]) {
+      for (const r of [23.5, 26.5]) {
         for (const x of [x0 - 3, x1 + 3]) L(new THREE.BoxGeometry(12, 240, 14), red, x, 120, r * T);
         for (const y of [90, 170, 232]) L(new THREE.BoxGeometry(T + 18, 10, 10), red, (x0 + x1) / 2, y, r * T);
       }
-      for (const x of [x0 + 4, x1 - 4]) L(new THREE.BoxGeometry(4, 8, 6 * T), red, x, 4, 9 * T);
+      for (const x of [x0 + 4, x1 - 4]) L(new THREE.BoxGeometry(4, 8, 6 * T), red, x, 4, 25 * T);
       const cableMat = new THREE.LineBasicMaterial({ color: '#e8622c' });
       for (const x of [x0 - 3, x1 + 3]) {
         const pts = [];
-        for (let i = 0; i <= 30; i++) { const z = 6 * T + i * (6 * T / 30); const zz = (z - 9 * T) / (1.5 * T); pts.push(new THREE.Vector3(x, Math.min(236, 30 + 206 * zz * zz), z)); }
+        for (let i = 0; i <= 30; i++) { const z = 22 * T + i * (6 * T / 30); const zz = (z - 25 * T) / (1.5 * T); pts.push(new THREE.Vector3(x, Math.min(236, 30 + 206 * zz * zz), z)); }
         scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cableMat));
       }
     }
 
-    three = { THREE, renderer, scene, camera, glc, meshes: new Map(), camPos: null, look: new THREE.Vector3() };
+    three = { THREE, renderer, scene, camera, glc, sun, sky, coinMeshes, meshes: new Map(), camPos: null, look: new THREE.Vector3() };
     resize3D();
   }
   function resize3D() {
@@ -1553,7 +1727,7 @@
   function makeCarMesh(spec) {
     const THREE = three.THREE, g = new THREE.Group();
     const Ln = spec.len, Wd = spec.wid;
-    const body = new THREE.MeshLambertMaterial({ color: spec.color });
+    const body = new THREE.MeshPhongMaterial({ color: spec.color, specular: '#666666', shininess: 70 });
     const dark = new THREE.MeshLambertMaterial({ color: '#1e2a38' });
     const trim = new THREE.MeshLambertMaterial({ color: spec.trim });
     const black = new THREE.MeshLambertMaterial({ color: '#151515' });
@@ -1640,6 +1814,7 @@
       }
     }
     g.userData.spec = spec;
+    g.traverse(o => { if (o.isMesh && o !== shadow) o.castShadow = true; });
     three.scene.add(g);
     return g;
   }
@@ -1657,7 +1832,7 @@
       m.rotation.x = car.bank;
       m.rotation.z = car.fly ? car.pitch : car.z > 1 && !car.spec.jet ? clamp(car.vz / 1500, -0.3, 0.3) : 0;
       const u = m.userData;
-      u.shadow.position.y = 0.8 - car.z; u.shadow.visible = car.z < 800;
+      u.shadow.position.y = 0.8 - car.z; u.shadow.visible = car.z > 250 && car.z < 900; // real shadows handle the rest
       const gearUp = car.fly && car.z > 40 && !car.landing; // landing gear folds away in flight
       for (const w of u.wheels) w.visible = !gearUp;
       if (u.red) { const on = car.siren && Math.floor(now * 8) % 2 === 0; u.red.color.set(car.siren ? (on ? '#ff2d55' : '#5a0a18') : '#7a1020'); u.blue.color.set(car.siren ? (!on ? '#2d7dff' : '#0a1e5a') : '#10307a'); }
@@ -1710,6 +1885,9 @@
       tr.line.geometry.attributes.position.needsUpdate = true;
       tr.line.geometry.setDrawRange(0, tr.pts.length);
     });
+    three.sun.position.set(p.x - 700, 1300, p.y - 450); three.sun.target.position.set(p.x, 0, p.y);
+    three.sky.position.copy(camera.position);
+    coins.forEach((k, i) => { const m = three.coinMeshes[i]; m.visible = !k.taken; if (!k.taken) { m.rotation.y = now * 2.5 + i; m.position.y = groundH(k.x, k.y) + k.z + Math.sin(now * 3 + i) * 3; } });
     three.renderer.render(three.scene, camera);
 
     // Landmark names floating above the map
@@ -1741,7 +1919,7 @@
   window.addEventListener('resize', resize);
   resize();
   // A world to look at behind the title screen
-  player = makeCar(VEHICLES[carIndex], 43.4 * T, 12.5 * T, Math.PI, { isPlayer: true, cp: 0 });
+  player = makeCar(VEHICLES[carIndex], 43.4 * T, 28.5 * T, Math.PI, { isPlayer: true, cp: 0 });
   rivals = [];
   initTraffic();
   all = [player, ...cops, ...civs];
@@ -1755,7 +1933,7 @@
     get cops() { return cops; }, get chasing() { return chasing; }, get raceTime() { return raceTime; },
     get position() { return playerPosition(); }, get timesPulled() { return timesPulled; }, get timesEscaped() { return timesEscaped; },
     get carIndex() { return carIndex; }, cpFields, CHECKPOINTS, map, COLS, T, start: resetRace, changeCar, openGarage,
-    get buttons() { return buttons; }, get viewMode() { return viewMode; }, get flyovers() { return flyovers; }, get buttonsList() { return buttons; }, bldHeight, set flyTimer(v) { flyTimer = v; }, get camRot() { return camRot; },
+    get buttons() { return buttons; }, get viewMode() { return viewMode; }, get flyovers() { return flyovers; }, get three() { return three; }, coins, get coinsFound() { return coinsFound.size; }, get buttonsList() { return buttons; }, bldHeight, set flyTimer(v) { flyTimer = v; }, get camRot() { return camRot; },
   };
 })();
 </script>
