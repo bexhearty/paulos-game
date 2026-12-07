@@ -1,11 +1,14 @@
-# Paulo's Game
+# SF Street Race
 
-A browser game, built step by step. Right now: a white screen with a circle you can move.
+Drive anywhere you like around a cartoon San Francisco. If the police spot you speeding, they'll chase you.
+Get far enough away to escape and earn a nitro boost. If they box you in while you're slow, you get pulled over.
 
 **Play:** https://bexhearty.github.io/paulos-game/
 
 ## Controls
-- **iPad / touch:** drag the joystick in the bottom-left corner.
-- **Computer:** arrow keys or WASD.
+- **iPad / touch:** drag the joystick (bottom-left) toward where you want to go. Pull it backwards to brake.
+- **Computer:** ↑ gas, ↓ brake/reverse, ← → steer (or WASD). P = pause, M = mute.
+
+Change vehicles in the garage on the start screen or from the pause menu. The garage is locked during a police chase.
 
 It's a single `index.html` with no build step and no dependencies.
