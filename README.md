@@ -10,6 +10,8 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 - **Computer:** ↑ gas, ↓ brake/reverse, ← → steer (or WASD). P = pause, M = mute, C = change camera view.
 - **Camera views** (📷 button or C): Top down, Chase cam (your car always points up), Close up, City view.
 
+**Rocket car:** the fastest vehicle. Tap 🚀 (or press Space) to blast off; it recharges in a few seconds.
+
 Change vehicles in the garage on the start screen or from the pause menu. The garage is locked during a police chase.
 
 It's a single `index.html` with no build step and no dependencies.
