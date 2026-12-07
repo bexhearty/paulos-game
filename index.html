@@ -1686,12 +1686,7 @@
     camera.position.copy(three.camPos);
     // Haze moves back as you climb, so you can see the city from up high
     three.scene.fog.near = 1500 + p.z * 1.6; three.scene.fog.far = 3600 + p.z * 2.5;
-    // Lean the camera with the jet's wings
-    camera.up.set(0, 1, 0);
-    if (p.fly && v.cam !== 'sky') {
-      const b = p.bank * (v.cam === 'cockpit' ? 1 : 0.55);
-      camera.up.set(-Math.sin(p.a) * Math.sin(b), Math.cos(b), Math.cos(p.a) * Math.sin(b));
-    }
+    camera.up.set(0, 1, 0); // horizon stays level; the jet itself leans into turns
     camera.lookAt(three.look);
     // Wingtip vapor trails at high speed
     if (!three.trails) {
