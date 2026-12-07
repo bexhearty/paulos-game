@@ -7,7 +7,8 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 
 ## Controls
 - **iPad / touch:** drag the joystick (bottom-left) toward where you want to go. Pull it backwards to brake.
-- **Computer:** ↑ gas, ↓ brake/reverse, ← → steer (or WASD). P = pause, M = mute.
+- **Computer:** ↑ gas, ↓ brake/reverse, ← → steer (or WASD). P = pause, M = mute, C = change camera view.
+- **Camera views** (📷 button or C): Top down, Chase cam (your car always points up), Close up, City view.
 
 Change vehicles in the garage on the start screen or from the pause menu. The garage is locked during a police chase.
 

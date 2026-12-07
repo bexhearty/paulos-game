@@ -350,6 +350,20 @@
   //  Input
   // =====================================================================
   let W = 0, H = 0, DPR = 1, zoom = 1;
+  // Camera views
+  const VIEWS = [
+    { name: 'Top down', zoom: 1, rotate: false },
+    { name: 'Chase cam', zoom: 1.1, rotate: true },
+    { name: 'Close up', zoom: 1.7, rotate: false },
+    { name: 'City view', zoom: 0.5, rotate: false },
+  ];
+  let viewMode = 0, camZoom = 1, camRot = 0;
+  try { viewMode = clamp(parseInt(localStorage.getItem('sf-view') || '0', 10) || 0, 0, VIEWS.length - 1); } catch (e) {}
+  function nextView() {
+    viewMode = (viewMode + 1) % VIEWS.length;
+    try { localStorage.setItem('sf-view', String(viewMode)); } catch (e) {}
+    flashMsg = { text: '📷 ' + VIEWS[viewMode].name, color: '#ffffff', t: 1.5 };
+  }
   let isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   const pad = { x: 0, y: 0, r: 80 };
   function resize() {
@@ -379,6 +393,7 @@
     if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') togglePause();
     if ((e.key === 'g' || e.key === 'G') && (state === 'pause' || state === 'finish')) openGarage();
     if ((e.key === 'm' || e.key === 'M')) muted = !muted;
+    if ((e.key === 'c' || e.key === 'C' || e.key === 'v' || e.key === 'V') && (state === 'race' || state === 'pause')) nextView();
   });
   window.addEventListener('keyup', e => { const k = KEYMAP[e.key]; if (k) keys.delete(k); });
   window.addEventListener('blur', () => { keys.clear(); releasePad(); if (state === 'race') state = 'pause'; });
@@ -428,7 +443,7 @@
     if (thr || steer) return { thr, steer };
     const m = Math.hypot(padVec.x, padVec.y);
     if (m > 0.15) {
-      const diff = wrap(Math.atan2(padVec.y, padVec.x) - player.a);
+      const diff = wrap(Math.atan2(padVec.y, padVec.x) - camRot - player.a);
       steer = clamp(diff * 2.5, -1, 1);
       thr = m;
       if (Math.abs(diff) > 2.2 && fwdSpeed(player) > 120) thr = -1; // pull back hard = brake
@@ -892,8 +907,9 @@
   }
 
   function drawWorld(now) {
-    ctx.setTransform(DPR * zoom, 0, 0, DPR * zoom, DPR * (W / 2 - camX * zoom), DPR * (H / 2 - camY * zoom));
-    const hw = W / 2 / zoom, hh = H / 2 / zoom;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.translate(W / 2, H / 2); ctx.rotate(camRot); ctx.scale(camZoom, camZoom); ctx.translate(-camX, -camY);
+    const hw = (camRot ? Math.hypot(W, H) : W) / 2 / camZoom, hh = (camRot ? Math.hypot(W, H) : H) / 2 / camZoom;
     const c0 = Math.max(0, tc(camX - hw) - 1), c1 = Math.min(COLS - 1, tc(camX + hw) + 1);
     const r0 = Math.max(0, tc(camY - hh) - 1), r1 = Math.min(ROWS - 1, tc(camY + hh) + 1);
     // Outside the map is ocean
@@ -1041,6 +1057,9 @@
     buttons.push({ x: W - 108, y: 6, w: 46, h: 40, action: () => { muted = !muted; } });
     ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(W - 108, 6, 46, 40, 10); ctx.fill();
     text(muted ? '🔇' : '🔊', W - 85, 27, 18);
+    buttons.push({ x: W - 160, y: 6, w: 46, h: 40, action: nextView });
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(W - 160, 6, 46, 40, 10); ctx.fill();
+    text('📷', W - 137, 27, 18);
 
     drawMinimap(now);
 
@@ -1132,10 +1151,19 @@
     // camera
     if (state === 'title' || (state === 'garage' && garageFrom === 'title')) {
       const t = titleCam.t * 0.05;
-      camX = (24 + Math.cos(t) * 12) * T; camY = (20 + Math.sin(t * 1.3) * 10) * T;
+      camX = (24 + Math.cos(t) * 12) * T; camY = (20 + Math.sin(t * 1.3) * 10) * T; camZoom = zoom; camRot = 0;
     } else {
-      const tx = player.x + player.vx * 0.35, ty = player.y + player.vy * 0.35;
+      const v = VIEWS[viewMode];
+      camZoom += (zoom * v.zoom - camZoom) * 0.08;
+      let tx = player.x + player.vx * 0.35, ty = player.y + player.vy * 0.35;
+      if (v.rotate) { // look ahead of the car so it sits low on the screen
+        const ahead = Math.min(W, H) * 0.22 / camZoom;
+        tx = player.x + Math.cos(player.a) * ahead; ty = player.y + Math.sin(player.a) * ahead;
+      }
       camX += (tx - camX) * 0.12; camY += (ty - camY) * 0.12;
+      const targetRot = v.rotate ? wrap(-player.a - Math.PI / 2) : 0;
+      camRot = wrap(camRot + wrap(targetRot - camRot) * 0.1);
+      if (!v.rotate && Math.abs(camRot) < 0.001) camRot = 0;
     }
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     drawWorld(now);
@@ -1169,7 +1197,7 @@
   rivals = [];
   initTraffic();
   all = [player, ...cops, ...civs];
-  camX = 24 * T; camY = 20 * T;
+  camX = 24 * T; camY = 20 * T; camZoom = zoom;
   requestAnimationFrame(frame);
 
   // Hooks for automated tests
@@ -1179,7 +1207,7 @@
     get cops() { return cops; }, get chasing() { return chasing; }, get raceTime() { return raceTime; },
     get position() { return playerPosition(); }, get timesPulled() { return timesPulled; }, get timesEscaped() { return timesEscaped; },
     get carIndex() { return carIndex; }, cpFields, CHECKPOINTS, map, COLS, T, start: resetRace, changeCar, openGarage,
-    get buttons() { return buttons; },
+    get buttons() { return buttons; }, get viewMode() { return viewMode; }, get camRot() { return camRot; },
   };
 })();
 </script>
