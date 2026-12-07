@@ -24,11 +24,12 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<script src="three.min.js"></script>
 <script>
 (() => {
   'use strict';
   const canvas = document.getElementById('c');
-  const ctx = canvas.getContext('2d');
+  let ctx = canvas.getContext('2d');
 
   // =====================================================================
   //  Helpers
@@ -356,17 +357,19 @@
   // =====================================================================
   let W = 0, H = 0, DPR = 1, zoom = 1;
   // Camera views
+  const HAS_GL = (() => { try { return !!window.THREE && !!document.createElement('canvas').getContext('webgl'); } catch (e) { return false; } })();
   const VIEWS = [
-    { name: 'Top down', zoom: 1, rotate: false },
-    { name: 'Chase cam', zoom: 1.1, rotate: true },
-    { name: 'Close up', zoom: 1.7, rotate: false },
-    { name: 'City view', zoom: 0.5, rotate: false },
-  ];
+    { name: '3D Chase', cam: 'chase', rotate: true },
+    { name: '3D Sky', cam: 'sky', rotate: false },
+    { name: '3D Driver seat', cam: 'cockpit', rotate: true },
+    { name: 'Top down map', zoom: 1, rotate: false },
+    { name: 'City map', zoom: 0.5, rotate: false },
+  ].filter(v => HAS_GL || !v.cam);
   let viewMode = 0, camZoom = 1, camRot = 0;
-  try { viewMode = clamp(parseInt(localStorage.getItem('sf-view') || '0', 10) || 0, 0, VIEWS.length - 1); } catch (e) {}
+  try { viewMode = clamp(parseInt(localStorage.getItem('sf-view2') || '0', 10) || 0, 0, VIEWS.length - 1); } catch (e) {}
   function nextView() {
     viewMode = (viewMode + 1) % VIEWS.length;
-    try { localStorage.setItem('sf-view', String(viewMode)); } catch (e) {}
+    try { localStorage.setItem('sf-view2', String(viewMode)); } catch (e) {}
     flashMsg = { text: '📷 ' + VIEWS[viewMode].name, color: '#ffffff', t: 1.5 };
   }
   let isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -378,6 +381,7 @@
     pad.r = Math.max(60, Math.min(95, Math.min(W, H) * 0.12));
     pad.x = pad.r + 28; pad.y = H - pad.r - 28;
     zoom = clamp(Math.min(W, H) / 820, 0.55, 1.15);
+    if (typeof resize3D === 'function') resize3D();
   }
 
   const keys = new Set();
@@ -1198,7 +1202,7 @@
       camX = (24 + Math.cos(t) * 12) * T; camY = (20 + Math.sin(t * 1.3) * 10) * T; camZoom = zoom; camRot = 0;
     } else {
       const v = VIEWS[viewMode];
-      camZoom += (zoom * v.zoom - camZoom) * 0.08;
+      camZoom += (zoom * (v.zoom || 1) - camZoom) * 0.08;
       let tx = player.x + player.vx * 0.35, ty = player.y + player.vy * 0.35;
       if (v.rotate) { // look ahead of the car so it sits low on the screen
         const ahead = Math.min(W, H) * 0.22 / camZoom;
@@ -1210,7 +1214,16 @@
       if (!v.rotate && Math.abs(camRot) < 0.001) camRot = 0;
     }
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    drawWorld(now);
+    const want3D = is3DView() && state !== 'title' && !(state === 'garage' && garageFrom === 'title');
+    if (want3D && !three) { try { init3D(); } catch (e) { console.error(e); } }
+    if (want3D && three) {
+      three.glc.style.display = 'block';
+      ctx.clearRect(0, 0, W, H);
+      render3D(now);
+    } else {
+      if (three) three.glc.style.display = 'none';
+      drawWorld(now);
+    }
     if (state === 'title') { ctx.fillStyle = 'rgba(10,14,22,0.35)'; ctx.fillRect(0, 0, W, H); drawTitle(now); }
     else if (state === 'garage') { ctx.fillStyle = 'rgba(10,14,22,0.5)'; ctx.fillRect(0, 0, W, H); drawGarage(now); }
     else {
@@ -1220,6 +1233,246 @@
     }
     if (flashMsg && state !== 'race' && state !== 'countdown') { ctx.globalAlpha = clamp(flashMsg.t * 2, 0, 1); text(flashMsg.text, W / 2, 40, 18, flashMsg.color); ctx.globalAlpha = 1; }
   }
+
+  // =====================================================================
+  //  3D views (three.js). Game logic stays the same; this only draws it.
+  // =====================================================================
+  const has3D = (() => { try { return !!window.THREE && !!document.createElement('canvas').getContext('webgl'); } catch (e) { return false; } })();
+  let three = null;
+  const HEIGHT_K = 0.7;
+  function groundH(x, y) {
+    if (tileAt(tc(x), tc(y)) === WATER || tileAt(tc(x), tc(y)) === BRIDGE) return 0;
+    let h = 0;
+    for (const hl of HILLS) { const dx = x - hl.x, dy = y - hl.y; h += hl.A * Math.exp(-(dx * dx + dy * dy) / (2 * hl.sig * hl.sig)); }
+    return h * HEIGHT_K;
+  }
+
+  function init3D() {
+    const THREE = window.THREE;
+    const glc = document.createElement('canvas');
+    glc.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;display:none';
+    document.body.insertBefore(glc, canvas);
+    canvas.style.zIndex = '1';
+    const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#a9d8f2');
+    scene.fog = new THREE.Fog('#c4e4f5', 1500, 3600);
+    const camera = new THREE.PerspectiveCamera(60, 1, 4, 7000);
+    scene.add(new THREE.HemisphereLight('#ffffff', '#5d6b4c', 0.8));
+    const sun = new THREE.DirectionalLight('#fff3dd', 0.8); sun.position.set(-0.6, 1, -0.4); scene.add(sun);
+    const Wm = COLS * T, Hm = ROWS * T;
+
+    // Ground: the 2D map painted onto a hilly surface
+    const S = 2048, tex = document.createElement('canvas'); tex.width = tex.height = S;
+    const saved = ctx; ctx = tex.getContext('2d');
+    ctx.setTransform(S / Wm, 0, 0, S / Hm, 0, 0);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) drawTile(c, r, 0);
+    ctx = saved;
+    const groundTex = new THREE.CanvasTexture(tex);
+    groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const gg = new THREE.PlaneGeometry(Wm, Hm, 150, 150);
+    gg.rotateX(-Math.PI / 2); gg.translate(Wm / 2, 0, Hm / 2);
+    const pos = gg.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, groundH(pos.getX(i), pos.getZ(i)));
+    gg.computeVertexNormals();
+    scene.add(new THREE.Mesh(gg, new THREE.MeshLambertMaterial({ map: groundTex })));
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshLambertMaterial({ color: '#2a6db3' }));
+    sea.rotation.x = -Math.PI / 2; sea.position.set(Wm / 2, -2, Hm / 2); scene.add(sea);
+
+    // Buildings (one instanced mesh = fast on iPad)
+    const blds = [];
+    const SPECIAL = new Set(['37,18']); // Transamerica Pyramid sits here
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      if (map[r * COLS + c] !== BLD || SPECIAL.has(c + ',' + r)) continue;
+      const inL = isRoadish(c - 1, r) ? 10 : 2, inR = isRoadish(c + 1, r) ? 10 : 2;
+      const inT = isRoadish(c, r - 1) ? 10 : 2, inB2 = isRoadish(c, r + 1) ? 10 : 2;
+      const victorian = r >= 25 && r <= 27 && c >= 33 && c <= 35;
+      const downtown = c >= 33 && r >= 16 && r <= 26;
+      const h = victorian ? 55 : 45 + hash(c * 7, r * 3) * 110 + (downtown ? 60 + hash(r, c + 5) * 260 : 0);
+      const x = c * T + inL, z = r * T + inT, w = T - inL - inR, d = T - inT - inB2;
+      const color = victorian ? VICTORIAN[(c * 3 + r) % VICTORIAN.length] : PASTELS[(hash(c, r) * PASTELS.length) | 0];
+      blds.push({ x: x + w / 2, z: z + d / 2, w, d, h, color, base: groundH(x + w / 2, z + d / 2) - 8 });
+    }
+    // Simple window texture shared by all buildings
+    const wc = document.createElement('canvas'); wc.width = wc.height = 64;
+    const wx = wc.getContext('2d'); wx.fillStyle = '#fff'; wx.fillRect(0, 0, 64, 64);
+    wx.fillStyle = '#8fa3b8'; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) wx.fillRect(4 + i * 16, 4 + j * 16, 9, 10);
+    const winTex = new THREE.CanvasTexture(wc);
+    const bgeo = new THREE.BoxGeometry(1, 1, 1); bgeo.translate(0, 0.5, 0);
+    // roofs (top face) get plain colour: blank out their UVs to a white corner
+    const uv = bgeo.attributes.uv; for (let i = 8; i < 12; i++) uv.setXY(i, 0.01, 0.99);
+    const bmesh = new THREE.InstancedMesh(bgeo, [
+      new THREE.MeshLambertMaterial({ map: winTex }),
+    ][0], blds.length);
+    const m4 = new THREE.Matrix4(), col = new THREE.Color();
+    blds.forEach((b, i) => { m4.makeScale(b.w, b.h, b.d); m4.setPosition(b.x, b.base, b.z); bmesh.setMatrixAt(i, m4); bmesh.setColorAt(i, col.set(b.color)); });
+    scene.add(bmesh);
+
+    // Trees in parks and on the hills
+    const trees = [];
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const t = map[r * COLS + c];
+      if (t === PARK) for (let i = 0; i < 3; i++) trees.push([c * T + 14 + hash(c, r + i * 7) * (T - 28), r * T + 14 + hash(r + i * 7, c) * (T - 28)]);
+      if (t === HILL && hash(c + 99, r) > 0.55 && !(c === 38 && r === 14)) trees.push([c * T + hash(c, r) * T, r * T + hash(r, c) * T]);
+    }
+    const tmesh = new THREE.InstancedMesh(new THREE.SphereGeometry(15, 8, 6), new THREE.MeshLambertMaterial({ color: '#2f7d32' }), trees.length);
+    trees.forEach(([x, z], i) => { m4.makeScale(1, 1.2, 1); m4.setPosition(x, groundH(x, z) + 14, z); tmesh.setMatrixAt(i, m4); });
+    scene.add(tmesh);
+
+    const L = (geo, color, x, y, z) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color })); m.position.set(x, y, z); scene.add(m); return m; };
+    // Coit Tower
+    { const x = 38.5 * T, z = 14.5 * T, g = groundH(x, z); L(new THREE.CylinderGeometry(15, 18, 150, 16), '#f3efe6', x, g + 75, z); L(new THREE.CylinderGeometry(18, 18, 8, 16), '#d8d0c0', x, g + 150, z); }
+    // Transamerica Pyramid
+    { const x = 37.5 * T, z = 18.5 * T, g = groundH(x, z); const m = L(new THREE.ConeGeometry(42, 420, 4), '#f1f1ee', x, g + 210, z); m.rotation.y = Math.PI / 4; }
+    // Sutro Tower on Twin Peaks
+    { const x = 26.5 * T, z = 38.5 * T, g = groundH(x, z);
+      for (const [dx, dz] of [[-14, 0], [10, -12], [10, 12]]) L(new THREE.CylinderGeometry(2.5, 4, 300, 6), '#d62828', x + dx, g + 150, z + dz);
+      for (const y of [120, 200, 270]) L(new THREE.BoxGeometry(34, 5, 34), y === 200 ? '#ffffff' : '#d62828', x, g + y, z); }
+    // Ferry Building
+    { L(new THREE.BoxGeometry(3 * T - 6, 50, T - 24), '#efe6d2', 43.5 * T, 25, 11 * T + 12 + (T - 24) / 2);
+      L(new THREE.BoxGeometry(30, 150, 30), '#e2d6bd', 43.5 * T, 75, 11.6 * T);
+      L(new THREE.ConeGeometry(18, 30, 4), '#7a8a7a', 43.5 * T, 165, 11.6 * T); }
+    // Golden Gate Bridge: towers, railings and cables
+    { const red = '#c1440e', x0 = 16 * T, x1 = 17 * T;
+      for (const r of [7.5, 10.5]) {
+        for (const x of [x0 - 3, x1 + 3]) L(new THREE.BoxGeometry(12, 240, 14), red, x, 120, r * T);
+        for (const y of [90, 170, 232]) L(new THREE.BoxGeometry(T + 18, 10, 10), red, (x0 + x1) / 2, y, r * T);
+      }
+      for (const x of [x0 + 4, x1 - 4]) L(new THREE.BoxGeometry(4, 8, 6 * T), red, x, 4, 9 * T);
+      const cableMat = new THREE.LineBasicMaterial({ color: '#e8622c' });
+      for (const x of [x0 - 3, x1 + 3]) {
+        const pts = [];
+        for (let i = 0; i <= 30; i++) { const z = 6 * T + i * (6 * T / 30); const zz = (z - 9 * T) / (1.5 * T); pts.push(new THREE.Vector3(x, Math.min(236, 30 + 206 * zz * zz), z)); }
+        scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cableMat));
+      }
+    }
+
+    three = { THREE, renderer, scene, camera, glc, meshes: new Map(), camPos: null, look: new THREE.Vector3() };
+    resize3D();
+  }
+  function resize3D() {
+    if (!three) return;
+    three.renderer.setSize(W, H, false);
+    three.camera.aspect = W / H; three.camera.updateProjectionMatrix();
+  }
+
+  function makeCarMesh(spec) {
+    const THREE = three.THREE, g = new THREE.Group();
+    const Ln = spec.len, Wd = spec.wid;
+    const body = new THREE.MeshLambertMaterial({ color: spec.color });
+    const dark = new THREE.MeshLambertMaterial({ color: '#1e2a38' });
+    const trim = new THREE.MeshLambertMaterial({ color: spec.trim });
+    const black = new THREE.MeshLambertMaterial({ color: '#151515' });
+    const glow = new THREE.MeshBasicMaterial({ color: '#fff4c2' });
+    const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+    const wheel = (x, z, r = 5.5) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 4, 10), black); m.rotation.x = Math.PI / 2; m.position.set(x, r, z); g.add(m); };
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(Ln + 6, Wd + 6), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.8; g.add(shadow);
+    switch (spec.shape) {
+      case 'moto':
+        wheel(Ln * 0.36, 0, 6); wheel(-Ln * 0.36, 0, 6);
+        box(Ln * 0.8, 7, 7, body, 0, 11, 0); box(8, 12, 9, trim, -2, 20, 0);
+        { const h = new THREE.Mesh(new THREE.SphereGeometry(5.5, 10, 8), trim); h.position.set(0, 30, 0); g.add(h); }
+        box(2, 3, 4, glow, Ln * 0.42, 12, 0);
+        break;
+      case 'van':
+        for (const x of [Ln * 0.32, -Ln * 0.32]) for (const z of [Wd / 2, -Wd / 2]) wheel(x, z);
+        box(Ln, 26, Wd, body, 0, 17, 0); box(2, 10, Wd - 4, dark, Ln / 2, 22, 0);
+        box(Ln * 0.5, 4, Wd + 0.4, trim, -Ln * 0.1, 16, 0);
+        box(1, 3, 4, glow, Ln / 2 + 0.5, 9, Wd / 2 - 4); box(1, 3, 4, glow, Ln / 2 + 0.5, 9, -Wd / 2 + 4);
+        break;
+      case 'trolley':
+        for (const x of [Ln * 0.32, -Ln * 0.32]) for (const z of [Wd / 2 - 3, -Wd / 2 + 3]) wheel(x, z, 5);
+        box(Ln, 12, Wd, body, 0, 11, 0); box(Ln - 6, 14, Wd - 2, trim, 0, 24, 0);
+        box(Ln - 12, 7, Wd - 1, dark, 0, 25, 0); box(Ln + 3, 3, Wd + 3, body, 0, 33, 0);
+        box(1, 3, 6, glow, Ln / 2 + 0.5, 12, 0);
+        break;
+      case 'rocket': {
+        for (const x of [Ln * 0.25, -Ln * 0.3]) for (const z of [Wd / 2, -Wd / 2]) wheel(x, z, 5);
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(Wd / 2, Wd / 2, Ln * 0.65, 14), body);
+        cyl.rotation.z = Math.PI / 2; cyl.position.set(-Ln * 0.1, 13, 0); g.add(cyl);
+        const nose = new THREE.Mesh(new THREE.ConeGeometry(Wd / 2, Ln * 0.35, 14), body);
+        nose.rotation.z = -Math.PI / 2; nose.position.set(Ln * 0.325, 13, 0); g.add(nose);
+        box(12, 16, 2, trim, -Ln * 0.38, 22, 0); box(12, 2, Wd + 14, trim, -Ln * 0.38, 13, 0);
+        { const c = new THREE.Mesh(new THREE.SphereGeometry(7, 12, 8), new THREE.MeshLambertMaterial({ color: '#9ad1ff' })); c.position.set(Ln * 0.05, 22, 0); g.add(c); }
+        const fgeo = new THREE.ConeGeometry(6, 1, 10); fgeo.rotateZ(Math.PI / 2); fgeo.translate(-0.5, 0, 0);
+        const flame = new THREE.Mesh(fgeo, new THREE.MeshBasicMaterial({ color: '#ffb703' }));
+        flame.position.set(-Ln * 0.42, 13, 0); g.add(flame); g.userData.flame = flame;
+        break;
+      }
+      default: { // car, taxi, police
+        for (const x of [Ln * 0.32, -Ln * 0.32]) for (const z of [Wd / 2, -Wd / 2]) wheel(x, z);
+        box(Ln, 10, Wd, body, 0, 10, 0);
+        box(Ln * 0.5, 9, Wd - 4, dark, -Ln * 0.05, 19, 0);
+        box(Ln * 0.36, 2, Wd - 5, body, -Ln * 0.08, 24, 0);
+        if (spec.stripe) { box(Ln + 0.4, 10.4, 3, trim, 0, 10, -3); box(Ln + 0.4, 10.4, 3, trim, 0, 10, 3); }
+        if (spec.shape === 'taxi') box(7, 5, 12, new THREE.MeshLambertMaterial({ color: '#fff' }), -Ln * 0.08, 27, 0);
+        if (spec.shape === 'police') {
+          box(Ln * 0.36, 10.4, Wd + 0.4, trim, 0, 10, 0);
+          const red = new THREE.MeshBasicMaterial({ color: '#7a1020' }), blue = new THREE.MeshBasicMaterial({ color: '#10307a' });
+          box(5, 4, Wd * 0.4, red, -Ln * 0.08, 27, -Wd * 0.22); box(5, 4, Wd * 0.4, blue, -Ln * 0.08, 27, Wd * 0.22);
+          g.userData.red = red; g.userData.blue = blue;
+        }
+        box(1, 3, 5, glow, Ln / 2 + 0.5, 11, Wd / 2 - 4); box(1, 3, 5, glow, Ln / 2 + 0.5, 11, -Wd / 2 + 4);
+        const tail = new THREE.MeshBasicMaterial({ color: '#8b1a1a' });
+        box(1, 3, 5, tail, -Ln / 2 - 0.5, 11, Wd / 2 - 4); box(1, 3, 5, tail, -Ln / 2 - 0.5, 11, -Wd / 2 + 4);
+        g.userData.tail = tail;
+      }
+    }
+    g.userData.spec = spec;
+    three.scene.add(g);
+    return g;
+  }
+
+  function render3D(now) {
+    const { THREE, camera, meshes } = three;
+    const seen = new Set();
+    for (const car of all) {
+      let m = meshes.get(car);
+      if (m && m.userData.spec !== car.spec) { three.scene.remove(m); m = null; }
+      if (!m) { m = makeCarMesh(car.spec); meshes.set(car, m); }
+      seen.add(car);
+      m.position.set(car.x, groundH(car.x, car.y), car.y);
+      m.rotation.y = -car.a;
+      const u = m.userData;
+      if (u.red) { const on = car.siren && Math.floor(now * 8) % 2 === 0; u.red.color.set(car.siren ? (on ? '#ff2d55' : '#5a0a18') : '#7a1020'); u.blue.color.set(car.siren ? (!on ? '#2d7dff' : '#0a1e5a') : '#10307a'); }
+      if (u.tail) u.tail.color.set(car.brake ? '#ff2d2d' : '#8b1a1a');
+      if (u.flame) {
+        const big = car.boost > 0;
+        u.flame.visible = big || car.thr > 0;
+        u.flame.scale.set((big ? 45 : 14) + Math.sin(now * 40) * (big ? 8 : 3), big ? 1.3 : 0.8, big ? 1.3 : 0.8);
+      }
+    }
+    for (const [car, m] of meshes) if (!seen.has(car)) { three.scene.remove(m); meshes.delete(car); }
+
+    // Camera
+    const v = VIEWS[viewMode], p = player, gh = groundH(p.x, p.y);
+    const fx = Math.cos(p.a), fy = Math.sin(p.a);
+    let want, look;
+    if (v.cam === 'chase') { want = new THREE.Vector3(p.x - fx * 135, gh + 58, p.y - fy * 135); look = new THREE.Vector3(p.x + fx * 80, gh + 22, p.y + fy * 80); }
+    else if (v.cam === 'cockpit') { want = new THREE.Vector3(p.x + fx * 4, gh + 26, p.y + fy * 4); look = new THREE.Vector3(p.x + fx * 220, gh + 18, p.y + fy * 220); }
+    else { want = new THREE.Vector3(p.x, gh + 950, p.y + 260); look = new THREE.Vector3(p.x, gh, p.y); }
+    if (!three.camPos || three.lastCam !== v.cam) { three.camPos = want.clone(); three.look.copy(look); }
+    const k = v.cam === 'cockpit' ? 0.5 : 0.15;
+    three.camPos.lerp(want, k); three.look.lerp(look, v.cam === 'cockpit' ? 0.5 : 0.3);
+    three.lastCam = v.cam;
+    camera.position.copy(three.camPos);
+    camera.lookAt(three.look);
+    three.renderer.render(three.scene, camera);
+
+    // Landmark names floating above the map
+    const vec = new THREE.Vector3();
+    for (const cp of CHECKPOINTS) {
+      vec.set(cp.x, groundH(cp.x, cp.y) + 110, cp.y);
+      const dist = vec.distanceTo(camera.position);
+      if (dist > 2200) continue;
+      vec.project(camera);
+      if (vec.z > 1 || Math.abs(vec.x) > 1.1 || Math.abs(vec.y) > 1.1) continue;
+      text(cp.name, (vec.x + 1) / 2 * W, (1 - vec.y) / 2 * H, clamp(9000 / dist, 11, 22), '#ffffff', 'center', 800);
+    }
+  }
+  const is3DView = () => has3D && VIEWS[viewMode].cam;
 
   // =====================================================================
   //  Main loop

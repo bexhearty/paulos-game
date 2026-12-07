@@ -8,7 +8,9 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 ## Controls
 - **iPad / touch:** drag the joystick (bottom-left) toward where you want to go. Pull it backwards to brake.
 - **Computer:** ↑ gas, ↓ brake/reverse, ← → steer (or WASD). P = pause, M = mute, C = change camera view.
-- **Camera views** (📷 button or C): Top down, Chase cam (your car always points up), Close up, City view.
+- **Camera views** (📷 button or C): **3D Chase** (behind your car, the default), 3D Sky, 3D Driver seat, Top down map, City map.
+
+3D uses [three.js](https://threejs.org) r128 (MIT), included as `three.min.js`.
 
 **Rocket car:** the fastest vehicle. Tap 🚀 (or press Space) to blast off; it recharges in a few seconds.
 
