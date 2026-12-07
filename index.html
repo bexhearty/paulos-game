@@ -206,7 +206,11 @@
     if (car.frozen > 0) { car.vx *= 0.8; car.vy *= 0.8; thr = 0; steer = 0; }
     const boost = car.boost > 0 ? (sp.rocket ? 1.6 : 1.3) : 1;
     // Up and down: jumping (gravity) and flying (jets)
-    if (car.fly) { car.z += (CRUISE - car.z) * Math.min(1, 1.2 * dt); car.vz = 0; }
+    if (car.fly) {
+      if (car.targetZ == null) car.targetZ = CRUISE;
+      car.targetZ = clamp(car.targetZ + (car.climb || 0) * 380 * dt, 70, 1500);
+      car.z += (car.targetZ - car.z) * Math.min(1, 2 * dt); car.vz = 0;
+    }
     else if (car.z > 0 || car.vz > 0) {
       car.vz -= 1100 * dt; car.z += car.vz * dt;
       if (car.z <= 0) {
@@ -237,21 +241,34 @@
     car.boost = Math.max(0, car.boost - dt);
     if (sp.rocket) car.rocketCharge = Math.min(1, (car.rocketCharge ?? 1) + dt / 4);
     car.frozen = Math.max(0, car.frozen - dt);
-    if (car.fly || car.z > 120) { // flying over the rooftops: just stay inside the map
+    if (car.fly) { // flying: stay inside the map, bump into buildings taller than you
       car.x = clamp(car.x, 40, COLS * T - 40); car.y = clamp(car.y, 40, ROWS * T - 40);
-      return 0;
+      const hit = collideTiles(car);
+      if (hit > 150 && car.isPlayer) flash('💥 Watch out for buildings! Fly higher (▲)', '#ffd166');
+      return hit;
     }
+    if (car.z > 120) return 0;
     return collideTiles(car);
   }
   const fwdSpeed = car => car.vx * Math.cos(car.a) + car.vy * Math.sin(car.a);
   const speedOf = car => Math.hypot(car.vx, car.vy);
+
+  // How tall the building on a tile is (also used to draw it in 3D)
+  function bldHeight(c, r) {
+    if (c === 37 && r === 18) return 430; // Transamerica Pyramid
+    const victorian = r >= 25 && r <= 27 && c >= 33 && c <= 35;
+    const downtown = c >= 33 && r >= 16 && r <= 26;
+    return victorian ? 55 : 45 + hash(c * 7, r * 3) * 110 + (downtown ? 60 + hash(r, c + 5) * 260 : 0);
+  }
+  // While flying, only buildings taller than you are in the way
+  const flyBlocked = (car, c, r) => !inB(c, r) || (map[r * COLS + c] === BLD && car.z < bldHeight(c, r) + 12) || (map[r * COLS + c] === FERRY && car.z < 160);
 
   function collideTiles(car) {
     const r = car.rad;
     let impact = 0;
     const c0 = tc(car.x - r), c1 = tc(car.x + r), r0 = tc(car.y - r), r1 = tc(car.y + r);
     for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) {
-      if (isRoadish(cc, rr)) continue;
+      if (car.fly ? !flyBlocked(car, cc, rr) : isRoadish(cc, rr)) continue;
       const x0 = cc * T, y0 = rr * T;
       const px = clamp(car.x, x0, x0 + T), py = clamp(car.y, y0, y0 + T);
       let dx = car.x - px, dy = car.y - py, d = Math.hypot(dx, dy);
@@ -407,6 +424,7 @@
   const KEYMAP = {
     ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
     w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right',
+    e: 'climb', E: 'climb', q: 'dive', Q: 'dive',
   };
   window.addEventListener('keydown', e => {
     initAudio();
@@ -443,7 +461,10 @@
     initAudio();
     if (e.pointerType === 'touch') isTouch = true;
     for (const b of buttons) {
-      if (e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h) { b.action(); return; }
+      if (e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h) {
+        if (b.hold) { altPointer = e.pointerId; altDir = b.hold; return; }
+        b.action(); return;
+      }
     }
     if ((state === 'race' || state === 'countdown') && isTouch && padPointer === null &&
         Math.hypot(e.clientX - pad.x, e.clientY - pad.y) < pad.r * 1.8) {
@@ -455,7 +476,8 @@
   canvas.addEventListener('pointermove', e => {
     if (e.pointerId === padPointer) { e.preventDefault(); updatePad(e.clientX, e.clientY); }
   }, { passive: false });
-  const endPad = e => { if (e.pointerId === padPointer) releasePad(); };
+  let altPointer = null, altDir = 0;
+  const endPad = e => { if (e.pointerId === padPointer) releasePad(); if (e.pointerId === altPointer) { altPointer = null; altDir = 0; } };
   canvas.addEventListener('pointerup', endPad);
   canvas.addEventListener('pointercancel', endPad);
   document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
@@ -610,6 +632,7 @@
 
     const racing = state === 'race';
     // Player
+    player.climb = (keys.has('climb') ? 1 : 0) - (keys.has('dive') ? 1 : 0) + altDir;
     const pc = racing && !player.finished ? (window.__game.autopilot ? autopilot(dt) : playerControls()) : { thr: player.finished ? -1 : 0, steer: 0 };
     const hit = drive(player, pc.thr, pc.steer, dt);
     if (hit > 200) { beep(120, 0.15, 'square', Math.min(0.15, hit / 2500)); smoke(player.x, player.y, 6); }
@@ -1196,6 +1219,19 @@
       text(player.spec.jet ? '✈️' : '⤴', bx, by - 8, r * 0.55);
       text(label, bx, by + r * 0.42, label.length > 4 ? 11 : 14, '#ffffff', 'center', 800);
       if (!isTouch) text('SPACE', bx, by + r + 10, 11, '#c9d1d9', 'center', 700);
+      if (player.fly) { // altitude: hold ▲ / ▼
+        const ar = isTouch ? 38 : 28, ax = bx - r - ar - 18;
+        for (const [dir, y, lbl] of [[1, by - ar - 6, '▲'], [-1, by + ar + 6, '▼']]) {
+          buttons.push({ x: ax - ar, y: y - ar, w: ar * 2, h: ar * 2, hold: dir, action() {} });
+          const held = altDir === dir || (dir > 0 ? keys.has('climb') : keys.has('dive'));
+          ctx.fillStyle = held ? 'rgba(45,125,255,0.85)' : 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.arc(ax, y, ar, 0, 7); ctx.fill();
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(ax, y, ar - 2, 0, 7); ctx.stroke();
+          text(lbl, ax, y, ar * 0.8);
+          if (!isTouch) text(dir > 0 ? 'E' : 'Q', ax - ar - 10, y, 12, '#c9d1d9', 'center', 700);
+        }
+        text('ALTITUDE', ax, by - 2 * ar - 34, 11, '#c9d1d9', 'center', 700);
+        text(Math.round(player.z * 2) + ' ft', ax, by - 2 * ar - 18, 15, '#9ad1ff', 'center', 800);
+      }
     }
     if (player.spec.rocket) {
       const r = isTouch ? 46 : 34, bx = W - r - 24 - (isTouch ? 4 : 2), by = H - 110 - (isTouch ? 50 : 36) * 2 - 16 - r;
@@ -1385,7 +1421,7 @@
       const inT = isRoadish(c, r - 1) ? 10 : 2, inB2 = isRoadish(c, r + 1) ? 10 : 2;
       const victorian = r >= 25 && r <= 27 && c >= 33 && c <= 35;
       const downtown = c >= 33 && r >= 16 && r <= 26;
-      const h = victorian ? 55 : 45 + hash(c * 7, r * 3) * 110 + (downtown ? 60 + hash(r, c + 5) * 260 : 0);
+      const h = bldHeight(c, r); void downtown;
       const x = c * T + inL, z = r * T + inT, w = T - inL - inR, d = T - inT - inB2;
       const color = victorian ? VICTORIAN[(c * 3 + r) % VICTORIAN.length] : PASTELS[(hash(c, r) * PASTELS.length) | 0];
       blds.push({ x: x + w / 2, z: z + d / 2, w, d, h, color, base: groundH(x + w / 2, z + d / 2) - 8 });
@@ -1628,7 +1664,7 @@
     get cops() { return cops; }, get chasing() { return chasing; }, get raceTime() { return raceTime; },
     get position() { return playerPosition(); }, get timesPulled() { return timesPulled; }, get timesEscaped() { return timesEscaped; },
     get carIndex() { return carIndex; }, cpFields, CHECKPOINTS, map, COLS, T, start: resetRace, changeCar, openGarage,
-    get buttons() { return buttons; }, get viewMode() { return viewMode; }, get flyovers() { return flyovers; }, set flyTimer(v) { flyTimer = v; }, get camRot() { return camRot; },
+    get buttons() { return buttons; }, get viewMode() { return viewMode; }, get flyovers() { return flyovers; }, get buttonsList() { return buttons; }, bldHeight, set flyTimer(v) { flyTimer = v; }, get camRot() { return camRot; },
   };
 })();
 </script>

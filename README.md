@@ -16,7 +16,7 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 
 **Rocket car:** the fastest vehicle. Tap 🚀 (or press B) to blast off; it recharges in a few seconds.
 
-**Fighter jet:** drive it on the road, then tap TAKE OFF (or Space) to fly over the city. Tap LAND to come back down. Formations of jets also fly over the city every so often.
+**Fighter jet:** drive it on the road, then tap TAKE OFF (or Space) to fly over the city. Hold ▲ / ▼ (or E / Q) to fly higher or lower. Careful, you can bump into tall buildings! Tap LAND to come back down. Formations of jets also fly over the city every so often.
 
 Change vehicles in the garage on the start screen or from the pause menu. The garage is locked during a police chase.
 
