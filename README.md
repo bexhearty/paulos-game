@@ -1,14 +1,11 @@
-# Paulo's Star Dash
+# Paulo's Game
 
-A small browser game: guide Paulo around the arena, grab the stars, and dodge the grumbles.
-Every 6 stars, you go up a level and another grumble shows up. From level 4, some grumbles have horns and chase you.
+A browser game, built step by step. Right now: a white screen with a circle you can move.
 
 **Play:** https://bexhearty.github.io/paulos-game/
 
 ## Controls
-- **iPad / touch:** drag the joystick in the bottom-left corner. Tap ⏸ to pause.
-- **Computer:** arrow keys or WASD to move, Space/Enter to start, P or Esc to pause.
-
-Tip for iPad: in Safari, use Share → *Add to Home Screen* to play full-screen.
+- **iPad / touch:** drag the joystick in the bottom-left corner.
+- **Computer:** arrow keys or WASD.
 
 It's a single `index.html` with no build step and no dependencies.
