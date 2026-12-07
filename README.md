@@ -12,7 +12,11 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 
 3D uses [three.js](https://threejs.org) r128 (MIT), included as `three.min.js`.
 
-**Rocket car:** the fastest vehicle. Tap 🚀 (or press Space) to blast off; it recharges in a few seconds.
+**Jump:** tap JUMP (or press Space) to hop over traffic and police cars. Cops can't pull you over in mid-air.
+
+**Rocket car:** the fastest vehicle. Tap 🚀 (or press B) to blast off; it recharges in a few seconds.
+
+**Fighter jet:** drive it on the road, then tap TAKE OFF (or Space) to fly over the city. Tap LAND to come back down. Formations of jets also fly over the city every so often.
 
 Change vehicles in the garage on the start screen or from the pause menu. The garage is locked during a police chase.
 
