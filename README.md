@@ -6,7 +6,7 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 **Play:** https://bexhearty.github.io/paulos-game/
 
 ## Controls
-- **iPad / touch:** drag the joystick (bottom-left) toward where you want to go. Pull it backwards to brake.
+- **iPad / touch:** joystick bottom-left. In the 3D views: up = go, down = brake/reverse, left/right = steer. In the map views: point it where you want to go.
 - **Computer:** ↑ gas, ↓ brake/reverse, ← → steer (or WASD). P = pause, M = mute, C = change camera view.
 - **Camera views** (📷 button or C): **3D Chase** (behind your car, the default), 3D Sky, 3D Driver seat, Top down map, City map.
 
