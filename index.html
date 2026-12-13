@@ -1671,6 +1671,29 @@
     return top + 200 + bars.length * 24;
   }
 
+  // Home screen backdrop: dark vignette, flashing red and blue police lights, marching light bars
+  function drawTitleBackdrop(now) {
+    const flash = (Math.sin(now * 5) + 1) / 2;
+    const glow = (cx, color, a) => {
+      const g = ctx.createRadialGradient(cx, 0, 0, cx, 0, Math.max(W, H) * 0.75);
+      g.addColorStop(0, color.replace('A', a.toFixed(2))); g.addColorStop(1, color.replace('A', '0'));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    };
+    glow(0, 'rgba(255,45,85,A)', 0.05 + 0.4 * flash);
+    glow(W, 'rgba(45,125,255,A)', 0.05 + 0.4 * (1 - flash));
+    const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.8);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.55)');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+    const seg = 46, shift = Math.floor(now * 6);
+    for (let i = 0; i * seg < W; i++) {
+      const red = (i + shift) % 2 === 0;
+      ctx.fillStyle = red ? 'rgba(255,45,85,0.9)' : 'rgba(45,125,255,0.9)';
+      ctx.fillRect(i * seg, 0, seg - 4, 6);
+      ctx.fillStyle = red ? 'rgba(45,125,255,0.9)' : 'rgba(255,45,85,0.9)';
+      ctx.fillRect(i * seg, H - 6, seg - 4, 6);
+    }
+  }
+
   function drawOnlinePanels(now) {
     const w = Math.min(420, W - 32), h = titleMode === 'lobby' ? 340 : 360, x = (W - w) / 2, y = (H - h) / 2;
     panel(x, y, w, h);
@@ -1693,14 +1716,17 @@
     if (titleMode !== 'main') { drawOnlinePanels(now); return; }
     const w = Math.min(460, W - 32), h = Math.min(H - 40, 640), x = (W - w) / 2, y = (H - h) / 2;
     panel(x, y, w, h);
-    text('SF STREET RACE', W / 2, y + 40, Math.min(38, w / 11), '#ffd166');
-    text('Pick your police ride and patrol the city. Call for backup!', W / 2, y + 74, Math.min(16, w / 26), '#e6edf3', 'center', 600);
+    const lit = Math.floor(now * 4) % 2 === 0;
+    ctx.strokeStyle = lit ? 'rgba(255,45,85,0.85)' : 'rgba(45,125,255,0.85)'; ctx.lineWidth = 3; roundRect(x, y, w, h, 20); ctx.stroke();
+    text('SF STREET RACE', W / 2, y + 34, Math.min(38, w / 11), '#ffd166');
+    text('🚨 POLICE PATROL 🚨', W / 2, y + 58, Math.min(16, w / 24), lit ? '#ff6b86' : '#6fa8ff', 'center', 800);
+    text(coinsFound.size ? 'Welcome back, officer! Pick your ride.' : 'Pick your police ride and patrol the city. Call for backup!', W / 2, y + 80, Math.min(14, w / 28), '#e6edf3', 'center', 600);
     const end = drawGaragePicker(W / 2, y + 135, w, now);
     const by = Math.min(end + 14, y + h - 136);
     button(x + 30, by, w - 60, 56, 'START DRIVING', resetRace);
     button(x + 30, by + 66, w - 60, 52, '👥 2 PLAYER ONLINE', () => { titleMode = 'online'; }, '#7df9ff');
-    text(`🪙 Coins found: ${coinsFound.size} / ${coins.length}`, W / 2, y + 100, 15, '#ffd166', 'center', 800);
-    if (coinsFound.size) { buttons.push({ x: W / 2 + 110, y: y + 88, w: 70, h: 26, action: () => { if (confirm('Hide all the coins again?')) resetCoins(); } }); text('reset', W / 2 + 145, y + 101, 12, '#c9d1d9', 'center', 700); }
+    text(`🪙 Coins found: ${coinsFound.size} / ${coins.length}`, W / 2, y + 103, 15, '#ffd166', 'center', 800);
+    if (coinsFound.size) { buttons.push({ x: W / 2 + 110, y: y + 91, w: 70, h: 26, action: () => { if (confirm('Hide all the coins again?')) resetCoins(); } }); text('reset', W / 2 + 145, y + 104, 12, '#c9d1d9', 'center', 700); }
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
     text(help, W / 2, y + h - 2 + 18 < H ? y + h + 18 : y + h - 10, 14, '#e6edf3', 'center', 600);
     if (false) text('Best time: ' + fmtTime(bestTime), W / 2, y - 16 > 10 ? y - 16 : y + 12, 15, '#ffd166', 'center', 700);
@@ -1930,7 +1956,7 @@
       if (three) three.glc.style.display = 'none';
       drawWorld(now);
     }
-    if (state === 'title') { ctx.fillStyle = 'rgba(10,14,22,0.35)'; ctx.fillRect(0, 0, W, H); drawTitle(now); }
+    if (state === 'title') { ctx.fillStyle = 'rgba(10,14,22,0.35)'; ctx.fillRect(0, 0, W, H); drawTitleBackdrop(now); drawTitle(now); }
     else if (state === 'garage') { ctx.fillStyle = 'rgba(10,14,22,0.5)'; ctx.fillRect(0, 0, W, H); drawGarage(now); }
     else {
       drawHUD(now);
