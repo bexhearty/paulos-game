@@ -518,12 +518,14 @@
 
   function resetRace() {
     const y = 28.5 * T;
-    player = makeCar(VEHICLES[carIndex], 43.4 * T, y, Math.PI, { isPlayer: true, cp: 0 });
+    player = makeCar(VEHICLES[carIndex], 43.4 * T + (net.role === 'guest' ? 70 : 0), y, Math.PI, { isPlayer: true, cp: 0 });
+    player2 = net.role ? makeCar(VEHICLES[0], 43.4 * T + (net.role === 'host' ? 70 : 0), y, Math.PI, { isOther: true, label: 'Friend', carIdx: 0 }) : null;
+    titleMode = 'main';
     const pool = RIVAL_RIDES.filter(v => v.id !== 'trolley');
     const pick = () => pool.splice((Math.random() * pool.length) | 0, 1)[0];
     rivals = []; void pick; // free roam: no rivals
     initTraffic();
-    all = [player, ...rivals, ...cops, ...civs];
+    rebuildAll();
     raceTime = 0; countdown = 0; cpIndex = 0; finishOrder = [];
     chasing = false; chaseTime = 0; bustMeter = 0; escapeMeter = 0; copCooldown = 4;
     banner = null; particles = []; timesPulled = 0; timesEscaped = 0; timesCaught = 0;
@@ -586,8 +588,8 @@
     if ((e.key === 'c' || e.key === 'C' || e.key === 'v' || e.key === 'V') && (state === 'race' || state === 'pause')) nextView();
   });
   window.addEventListener('keyup', e => { const k = KEYMAP[e.key]; if (k) keys.delete(k); });
-  window.addEventListener('blur', () => { keys.clear(); releasePad(); if (state === 'race') state = 'pause'; });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'race') state = 'pause'; });
+  window.addEventListener('blur', () => { keys.clear(); releasePad(); if (state === 'race' && !net.role) state = 'pause'; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'race' && !net.role) state = 'pause'; });
 
   let padPointer = null;
   const padVec = { x: 0, y: 0 };
@@ -689,12 +691,13 @@
     beep(500 + carIndex * 60, 0.06, 'square', 0.06);
   }
   function openGarage() {
+    if (net.role) { flash('Pick your vehicle before you start an online game', '#ffd166'); return; }
     if (state === 'pause' && chasing) { flash('Not while the cops are chasing you!', '#ff6b6b'); return; }
     garageFrom = state === 'pause' ? 'pause' : 'title';
     state = 'garage';
   }
   function primaryAction() {
-    if (state === 'title') resetRace();
+    if (state === 'title') { if (titleMode === 'main') resetRace(); }
     else if (state === 'garage') state = garageFrom;
     else if (state === 'pause') state = 'race';
     else if (state === 'finish') resetRace();
@@ -726,7 +729,8 @@
     if (state !== 'backup') return;
     state = 'race';
     if (!backupPick.length) return;
-    backupPick.forEach((cop, i) => { cop.mode = 'backup'; cop.slot = i; cop.backupT = BACKUP_TIME; });
+    if (net.role === 'guest') netSend({ t: 'bk', ids: backupPick.map(c => cops.indexOf(c)).filter(i => i >= 0) }); // the host's city does the driving
+    else backupPick.forEach((cop, i) => { cop.mode = 'backup'; cop.slot = i; cop.backupT = BACKUP_TIME; cop.escort = player; });
     backupCd = BACKUP_RECHARGE;
     showBanner('📻 Backup on the way!', backupPick.length + (backupPick.length === 1 ? ' police car is' : ' police cars are') + ' coming to you', '#2d7dff', 2.4);
     [660, 880].forEach((f, i) => setTimeout(() => beep(f, 0.1, 'square', 0.06), i * 110));
@@ -833,6 +837,166 @@
     return true;
   }
 
+  // =====================================================================
+  //  Online 2-player (two devices, one shared city)
+  //  The host runs the city (cops, traffic, speeders). Each player drives their own
+  //  car on their own device and sends its position to the other. Devices connect
+  //  with PeerJS (loaded only when you tap 2 PLAYER) using a 4-letter room code.
+  // =====================================================================
+  const PEER_SRC = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+  const PEER_SRI = 'sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
+  const PEER_PREFIX = 'sf-street-race-';
+  const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
+  let player2 = null;       // the other human player's car
+  let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
+  const netLive = () => net.role !== null && (state === 'pause' || state === 'backup'); // the city keeps running behind menus
+  const gameLive = () => state === 'race' || netLive();
+  const rnd1 = v => Math.round(v * 10) / 10;
+  function rebuildAll() {
+    all = [player, ...(player2 ? [player2] : []), ...(rivals || []), ...cops, ...civs];
+    if (!player2) for (const c of cops) c.escort = null;
+  }
+  function netSend(obj) { try { if (net.conn && net.conn.open) net.conn.send(obj); } catch (e) {} }
+
+  function loadPeerJS(ok, fail) {
+    if (window.Peer) { ok(); return; }
+    const sc = document.createElement('script');
+    sc.src = PEER_SRC; sc.integrity = PEER_SRI; sc.crossOrigin = 'anonymous';
+    sc.onload = ok;
+    sc.onerror = () => fail('Could not load the online service. Are you connected to the internet?');
+    document.head.appendChild(sc);
+  }
+  function netClose() {
+    clearTimeout(net.joinTimer);
+    const { conn, peer } = net;
+    net.role = null; net.conn = null; net.peer = null; net.connected = false; net.code = '';
+    try { conn && conn.close(); } catch (e) {}
+    try { peer && peer.destroy(); } catch (e) {}
+  }
+  function netFail(msg) {
+    netClose(); titleMode = 'online';
+    if (state === 'race' || state === 'pause' || state === 'backup') { player2 = null; rebuildAll(); state = 'title'; titleMode = 'main'; }
+    flash(msg, '#ff6b6b'); flashMsg.t = 5;
+  }
+  function netLost() {
+    if (!net.role) return;
+    const wasGuest = net.role === 'guest';
+    netClose(); player2 = null; rebuildAll();
+    if (wasGuest || state === 'title') { state = 'title'; titleMode = 'main'; }
+    flash('Your friend left the game', '#ff6b6b'); flashMsg.t = 4;
+  }
+  function quitToMenu() { netClose(); player2 = null; rebuildAll(); state = 'title'; garageFrom = 'title'; titleMode = 'main'; }
+
+  function netHost() {
+    net.role = 'host'; net.status = 'Starting…'; net.code = ''; titleMode = 'lobby';
+    loadPeerJS(() => tryHost(0), netFail);
+  }
+  function tryHost(n) {
+    if (net.role !== 'host') return;
+    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    let code = ''; for (let i = 0; i < 4; i++) code += letters[(Math.random() * letters.length) | 0];
+    const peer = new Peer(PEER_PREFIX + code);
+    net.peer = peer;
+    peer.on('open', () => { net.code = code; net.status = 'Waiting for your friend to join…'; });
+    peer.on('connection', conn => { if (net.conn) { conn.close(); return; } setupConn(conn); });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' && n < 6) { try { peer.destroy(); } catch (_) {} tryHost(n + 1); }
+      else netFail('Connection problem (' + e.type + ')');
+    });
+  }
+  function netJoin() {
+    const raw = prompt("Type your friend's 4-letter code:");
+    const code = (raw || '').trim().toUpperCase();
+    if (code.length !== 4) return;
+    net.role = 'guest'; net.code = code; net.status = 'Connecting…'; titleMode = 'lobby';
+    loadPeerJS(() => {
+      if (net.role !== 'guest') return;
+      const peer = new Peer(); net.peer = peer;
+      peer.on('open', () => {
+        setupConn(peer.connect(PEER_PREFIX + code, { reliable: true }));
+        net.joinTimer = setTimeout(() => { if (!net.connected) netFail("Couldn't find that game. Check the code."); }, 15000);
+      });
+      peer.on('error', e => netFail(e.type === 'peer-unavailable' ? "Couldn't find that game. Check the code." : 'Connection problem (' + e.type + ')'));
+    }, netFail);
+  }
+  function setupConn(conn) {
+    net.conn = conn;
+    conn.on('open', () => {
+      net.connected = true; clearTimeout(net.joinTimer);
+      if (net.role === 'host') { netSend({ t: 'start' }); resetRace(); }
+      else net.status = 'Connected! Waiting for the host…';
+    });
+    conn.on('data', netOnData);
+    conn.on('close', netLost);
+    conn.on('error', netLost);
+  }
+
+  const myCarState = () => ({
+    x: rnd1(player.x), y: rnd1(player.y), a: Math.round(player.a * 1000) / 1000, vx: rnd1(player.vx), vy: rnd1(player.vy), z: rnd1(player.z),
+    f: player.fly ? 1 : 0, l: player.landing ? 1 : 0, b: Math.round((player.bank || 0) * 100) / 100, pi: Math.round((player.pitch || 0) * 100) / 100,
+    bo: player.boost > 0 ? 1 : 0, sp: rnd1(player.speed || 0), th: Math.round((player.throttle || 0) * 100) / 100, c: carIndex,
+  });
+  function netApplyOther(m) {
+    const o = player2; if (!o || !m) return;
+    if (o.tx === undefined) { o.x = m.x; o.y = m.y; o.a = m.a; }
+    o.tx = m.x; o.ty = m.y; o.ta = m.a; o.vx = m.vx; o.vy = m.vy; o.z = m.z;
+    o.fly = !!m.f; o.landing = !!m.l; o.bank = m.b; o.pitch = m.pi; o.boost = m.bo ? 1 : 0; o.speed = m.sp; o.throttle = m.th;
+    if (m.c !== o.carIdx && VEHICLES[m.c]) { o.carIdx = m.c; o.spec = VEHICLES[m.c]; o.color = o.spec.color; o.rad = o.spec.wid * 0.6 + 2; }
+  }
+  const glide = (c, dt) => {
+    if (c.tx === undefined) return;
+    if (Math.hypot(c.tx - c.x, c.ty - c.y) > 400) { c.x = c.tx; c.y = c.ty; }
+    const k = Math.min(1, dt * 12);
+    c.x += (c.tx - c.x) * k; c.y += (c.ty - c.y) * k;
+    c.a = wrap(c.a + wrap(c.ta - c.a) * k);
+  };
+  function netOnData(m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'start' && net.role === 'guest') { titleMode = 'main'; resetRace(); }
+    else if (m.t === 'p' && net.role === 'host') netApplyOther(m);
+    else if (m.t === 's' && net.role === 'guest') {
+      netApplyOther(m.h);
+      timesCaught = m.n | 0;
+      const list = [...cops, ...civs];
+      for (let i = 0; i < list.length && i < m.o.length; i++) {
+        const c = list[i], d = m.o[i];
+        if (c.tx === undefined) { c.x = d[0]; c.y = d[1]; c.a = d[2]; }
+        c.tx = d[0]; c.ty = d[1]; c.ta = d[2]; c.vx = d[3]; c.vy = d[4];
+        if (c.isCop) c.siren = !!d[5]; else if (c.isSpeeder) c.speeding = !!d[5];
+      }
+    }
+    else if (m.t === 'bk' && net.role === 'host' && Array.isArray(m.ids)) {
+      let n = 0;
+      for (const id of m.ids.slice(0, BACKUP_MAX)) {
+        const cop = cops[id];
+        if (cop && backupOK(cop)) { cop.mode = 'backup'; cop.slot = n++; cop.backupT = BACKUP_TIME; cop.escort = player2; }
+      }
+    }
+    else if (m.t === 'ev' && net.role === 'guest') {
+      if (m.k === 'caught') { showBanner('🚔 SPEEDER CAUGHT!', 'Nice teamwork, officers!', '#06d6a0', 2.4); [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'square', 0.07), i * 80)); }
+      else if (m.k === 'speeding') flash('🚨 A car is speeding! Find the red dot on the map', '#ff6b6b');
+    }
+  }
+  function netHostStep(dt) {
+    if (player2) glide(player2, dt);
+    net.sendT -= dt;
+    if (net.sendT > 0 || !net.connected) return;
+    net.sendT = 0.066;
+    const o = [];
+    for (const c of cops) o.push([Math.round(c.x), Math.round(c.y), Math.round(c.a * 100) / 100, Math.round(c.vx), Math.round(c.vy), c.siren ? 1 : 0]);
+    for (const c of civs) o.push([Math.round(c.x), Math.round(c.y), Math.round(c.a * 100) / 100, Math.round(c.vx), Math.round(c.vy), c.speeding ? 1 : 0]);
+    netSend({ t: 's', h: myCarState(), n: timesCaught, o });
+  }
+  function netGuestStep(dt) {
+    if (player2) glide(player2, dt);
+    for (const c of cops) glide(c, dt);
+    for (const c of civs) glide(c, dt);
+    net.sendT -= dt;
+    if (net.sendT > 0 || !net.connected) return;
+    net.sendT = 0.05;
+    netSend(Object.assign({ t: 'p' }, myCarState()));
+  }
+
   function update(dt) {
     titleCam.t += dt;
     if (banner) { banner.t -= dt; if (banner.t <= 0) banner = null; }
@@ -841,7 +1005,7 @@
     particles = particles.filter(p => p.life > 0);
 
     if (state === 'title' || state === 'garage' && garageFrom === 'title') { updateTraffic(dt); updateFlyovers(dt); updateCops(dt, false); moveAll(dt); return; }
-    if (state !== 'race' && state !== 'countdown') return;
+    if (state !== 'race' && state !== 'countdown' && !netLive()) return;
 
     if (state === 'countdown') {
       const before = Math.ceil(countdown);
@@ -850,7 +1014,7 @@
       if (countdown <= 0) { state = 'race'; beep(880, 0.35, 'square', 0.1); }
     } else raceTime += dt;
 
-    const racing = state === 'race';
+    const racing = gameLive();
     // Player
     player.climb = (keys.has('climb') ? 1 : 0) - (keys.has('dive') ? 1 : 0) + altDir;
     const pc = racing && !player.finished ? (window.__game.autopilot ? autopilot(dt) : playerControls()) : { thr: player.finished ? -1 : 0, steer: 0 };
@@ -875,6 +1039,8 @@
       reachCheckpoint(r);
     }
 
+    if (net.role === 'guest') { netGuestStep(dt); updateFlyovers(dt); collideCars(); return; } // the host runs the city
+    if (net.role === 'host') netHostStep(dt);
     updateTraffic(dt);
     updateFlyovers(dt);
     updateCops(dt, racing);
@@ -918,7 +1084,7 @@
     c.speedT -= dt;
     if (c.speedT <= 0) {
       c.speeding = !c.speeding; c.speedT = c.speeding ? rand(14, 20) : rand(6, 10);
-      if (c.speeding && state === 'race') flash('🚨 A car is speeding! Find the red dot on the map', '#ff6b6b');
+      if (c.speeding && gameLive()) { flash('🚨 A car is speeding! Find the red dot on the map', '#ff6b6b'); netSend({ t: 'ev', k: 'speeding' }); }
     }
     c.mul = c.speeding ? 1 : 0.4;
     const nt = navTarget(c, c.field);
@@ -926,11 +1092,13 @@
     const k = aiControls(c, nt.x, nt.y, dt, c.speeding ? 1 : 0.6);
     drive(c, k.thr, k.steer, dt);
     // Catch it: stay right next to a speeding car for a moment
-    if (state === 'race' && c.speeding && Math.hypot(c.x - player.x, c.y - player.y) < 95 && player.z < 80) c.catchT += dt;
+    let close = false;
+    for (const p of [player, player2]) if (p && p.z < 80 && Math.hypot(c.x - p.x, c.y - p.y) < 95) close = true;
+    if (gameLive() && c.speeding && close) c.catchT += dt;
     else c.catchT = Math.max(0, c.catchT - dt);
     if (c.catchT >= 1.5) {
       c.catchT = 0; c.stopT = 4; c.speeding = false; c.speedT = rand(8, 12); timesCaught++;
-      showBanner('🚔 SPEEDER CAUGHT!', 'Nice work, officer!', '#06d6a0', 2.4);
+      showBanner('🚔 SPEEDER CAUGHT!', net.role ? 'Nice teamwork, officers!' : 'Nice work, officer!', '#06d6a0', 2.4); netSend({ t: 'ev', k: 'caught' });
       [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'square', 0.07), i * 80));
     }
   }
@@ -960,14 +1128,19 @@
       if (cop.mode === 'backup' && racing) { // called in on the map: drive to the player and escort them
         cop.backupT -= dt;
         if (cop.backupT <= 0) { cop.mode = 'patrol'; cop.siren = false; newWanderTarget(cop); drive(cop, 0, 0, dt); continue; }
+        const tg = cop.escort || player;
         const off = [[-80, -48], [-80, 48], [-150, 0]][cop.slot % 3];
-        const ca = Math.cos(player.a), sa = Math.sin(player.a);
-        const gx = player.x + ca * off[0] - sa * off[1], gy = player.y + sa * off[0] + ca * off[1];
+        const ca = Math.cos(tg.a), sa = Math.sin(tg.a);
+        const gx = tg.x + ca * off[0] - sa * off[1], gy = tg.y + sa * off[0] + ca * off[1];
         const gd = Math.hypot(gx - cop.x, gy - cop.y);
         let tx = gx, ty = gy;
-        if (d > 260) { const nt = chaseField && navTarget(cop, chaseField); if (nt) { tx = nt.x; ty = nt.y; } }
+        if (Math.hypot(tg.x - cop.x, tg.y - cop.y) > 260) {
+          tg._ft = (tg._ft || 0) - dt;
+          if (tg._ft <= 0 || !tg._f) { tg._f = bfs(tc(tg.x), tc(tg.y)); tg._ft = 0.3; }
+          const nt = navTarget(cop, tg._f); if (nt) { tx = nt.x; ty = nt.y; }
+        }
         const k = aiControls(cop, tx, ty, dt);
-        if (gd < 140 && speedOf(cop) > speedOf(player) + 30) k.thr = Math.min(k.thr, 0);
+        if (gd < 140 && speedOf(cop) > speedOf(tg) + 30) k.thr = Math.min(k.thr, 0);
         drive(cop, k.thr, k.steer, dt);
         continue;
       }
@@ -1342,7 +1515,7 @@
     }
     drawCarShape(car.spec, car.color, { now, siren: car.siren, brake: car.brake, thr: car.thr, boost: car.boost });
     ctx.restore();
-    if (car.isRival && state !== 'title') text(car.label, car.x, car.y - 30, 12, '#ffd6a5', 'center', 700);
+    if ((car.isRival || car.isOther) && state !== 'title') text(car.label, car.x, car.y - 30, 12, car.isOther ? '#7df9ff' : '#ffd6a5', 'center', 700);
   }
 
   function drawWorld(now) {
@@ -1438,6 +1611,7 @@
     }
     for (const c of cops) dot(c, c.siren ? (Math.floor(now * 8) % 2 ? '#ff2d55' : '#2d7dff') : '#9db4ff', 2.5);
     for (const r of rivals) dot(r, '#ffb703', 3);
+    if (player2) { dot(player2, '#ffffff', 4); dot(player2, '#00e5ff', 2.6); }
     dot(player, '#ffffff', 4); dot(player, player.spec.color, 2.6);
   }
 
@@ -1477,13 +1651,36 @@
     return top + 200 + bars.length * 24;
   }
 
+  function drawOnlinePanels(now) {
+    const w = Math.min(420, W - 32), h = titleMode === 'lobby' ? 340 : 360, x = (W - w) / 2, y = (H - h) / 2;
+    panel(x, y, w, h);
+    text('👥 2 PLAYER ONLINE', W / 2, y + 38, Math.min(30, w / 12), '#ffd166');
+    if (titleMode === 'online') {
+      text('Play together on two devices.', W / 2, y + 78, 16, '#e6edf3', 'center', 600);
+      text('Pick your vehicle on the main screen first.', W / 2, y + 100, 14, '#c9d1d9', 'center', 600);
+      button(x + 30, y + 130, w - 60, 56, 'HOST A GAME', netHost);
+      button(x + 30, y + 198, w - 60, 56, 'JOIN A GAME', netJoin, '#ffffff');
+      button(x + 30, y + 276, w - 60, 54, 'BACK', () => { titleMode = 'main'; }, '#8a8f98');
+    } else { // lobby
+      if (net.role === 'host') {
+        text('Tell your friend this code:', W / 2, y + 84, 16, '#e6edf3', 'center', 600);
+        text(net.code || '····', W / 2, y + 150, 72, '#06d6a0', 'center', 800);
+      } else text('Joining ' + net.code + '…', W / 2, y + 130, 28, '#06d6a0', 'center', 800);
+      text(net.status, W / 2, y + 214, 16, '#e6edf3', 'center', 600);
+      button(x + 30, y + 256, w - 60, 54, 'CANCEL', () => { netClose(); titleMode = 'main'; }, '#ff8fa3');
+    }
+  }
+
   function drawTitle(now) {
-    const w = Math.min(460, W - 32), h = Math.min(H - 40, 580), x = (W - w) / 2, y = (H - h) / 2;
+    if (titleMode !== 'main') { drawOnlinePanels(now); return; }
+    const w = Math.min(460, W - 32), h = Math.min(H - 40, 640), x = (W - w) / 2, y = (H - h) / 2;
     panel(x, y, w, h);
     text('SF STREET RACE', W / 2, y + 40, Math.min(38, w / 11), '#ffd166');
     text('Pick your police ride and patrol the city. Call for backup!', W / 2, y + 74, Math.min(16, w / 26), '#e6edf3', 'center', 600);
     const end = drawGaragePicker(W / 2, y + 135, w, now);
-    button(x + 30, Math.min(end + 22, y + h - 72), w - 60, 56, 'START DRIVING', resetRace);
+    const by = Math.min(end + 14, y + h - 136);
+    button(x + 30, by, w - 60, 56, 'START DRIVING', resetRace);
+    button(x + 30, by + 66, w - 60, 52, '👥 2 PLAYER ONLINE', () => { titleMode = 'online'; }, '#7df9ff');
     text(`🪙 Coins found: ${coinsFound.size} / ${coins.length}`, W / 2, y + 100, 15, '#ffd166', 'center', 800);
     if (coinsFound.size) { buttons.push({ x: W / 2 + 110, y: y + 88, w: 70, h: 26, action: () => { if (confirm('Hide all the coins again?')) resetCoins(); } }); text('reset', W / 2 + 145, y + 101, 12, '#c9d1d9', 'center', 700); }
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
@@ -1634,7 +1831,7 @@
     text('PAUSED', W / 2, y + 40, 32, '#ffd166');
     button(x + 30, y + 80, w - 60, 54, 'RESUME', () => { state = 'race'; });
     button(x + 30, y + 146, w - 60, 54, '🔧 CHANGE VEHICLE', openGarage, chasing ? '#8a8f98' : '#ffffff');
-    button(x + 30, y + 212, w - 60, 54, 'QUIT TO MENU', () => { state = 'title'; garageFrom = 'title'; }, '#ff8fa3');
+    button(x + 30, y + 212, w - 60, 54, net.role ? 'LEAVE GAME' : 'QUIT TO MENU', quitToMenu, '#ff8fa3');
   }
 
   function drawBackup(now) {
@@ -1663,6 +1860,7 @@
       }
       buttons.push({ x: px - 26, y: py - 26, w: 52, h: 52, action: () => toggleBackupPick(cop) });
     }
+    if (player2) { spot(player2, '#ffffff', 5); spot(player2, '#00e5ff', 3.4); text('Friend', x + player2.x * k, y + player2.y * k - 13, 12, '#7df9ff', 'center', 800); }
     spot(player, '#ffffff', 5); spot(player, player.spec.color, 3.4);
     text('You', x + player.x * k, y + player.y * k - 13, 12, '#ffffff', 'center', 800);
     const bw = Math.min(200, (W - 48) / 2), by = H - 76;
