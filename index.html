@@ -1689,22 +1689,75 @@
     }
   }
 
+  // Home screen: no big box. A logo up top, the vehicle floating in a spotlight, a small stats card, and big buttons below.
   function drawTitle(now) {
     if (titleMode !== 'main') { drawOnlinePanels(now); return; }
-    const w = Math.min(460, W - 32), h = Math.min(H - 40, 640), x = (W - w) / 2, y = (H - h) / 2;
-    panel(x, y, w, h);
-    text('SF STREET RACE', W / 2, y + 34, Math.min(38, w / 11), '#ffd166');
-    text('🚔 POLICE PATROL 🚔', W / 2, y + 58, Math.min(16, w / 24), '#9ad1ff', 'center', 800);
-    text(coinsFound.size ? 'Welcome back, officer! Pick your ride.' : 'Pick your police ride and patrol the city. Call for backup!', W / 2, y + 80, Math.min(14, w / 28), '#e6edf3', 'center', 600);
-    const end = drawGaragePicker(W / 2, y + 135, w, now);
-    const by = Math.min(end + 14, y + h - 136);
-    button(x + 30, by, w - 60, 56, 'START DRIVING', resetRace);
-    button(x + 30, by + 66, w - 60, 52, '👥 2 PLAYER ONLINE', () => { titleMode = 'online'; }, '#7df9ff');
-    text(`🪙 Coins found: ${coinsFound.size} / ${coins.length}`, W / 2, y + 103, 15, '#ffd166', 'center', 800);
-    if (coinsFound.size) { buttons.push({ x: W / 2 + 110, y: y + 91, w: 70, h: 26, action: () => { if (confirm('Hide all the coins again?')) resetCoins(); } }); text('reset', W / 2 + 145, y + 104, 12, '#c9d1d9', 'center', 700); }
+    const wide = W >= 700, small = H < 560;
+    // soft shading so the words stand out from the city behind
+    let g = ctx.createLinearGradient(0, 0, 0, 170); g.addColorStop(0, 'rgba(10,14,22,0.75)'); g.addColorStop(1, 'rgba(10,14,22,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, 170);
+    g = ctx.createLinearGradient(0, H - 230, 0, H); g.addColorStop(0, 'rgba(10,14,22,0)'); g.addColorStop(1, 'rgba(10,14,22,0.7)');
+    ctx.fillStyle = g; ctx.fillRect(0, H - 230, W, 230);
+
+    // logo
+    const ls = Math.min(small ? 38 : 56, W / 9), ly = (small ? 36 : 52) + Math.sin(now * 2) * 2;
+    ctx.font = `900 ${ls}px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.lineWidth = ls / 5; ctx.strokeStyle = 'rgba(10,14,22,0.9)'; ctx.strokeText('SF STREET RACE', W / 2, ly);
+    const lg = ctx.createLinearGradient(0, ly - ls / 2, 0, ly + ls / 2); lg.addColorStop(0, '#fff3b0'); lg.addColorStop(1, '#ff9f1c');
+    ctx.fillStyle = lg; ctx.fillText('SF STREET RACE', W / 2, ly);
+    text('🚔  POLICE PATROL  🚔', W / 2, ly + ls * 0.75, Math.min(18, W / 22), '#9ad1ff', 'center', 800);
+    text(coinsFound.size ? 'Welcome back, officer! Pick your ride.' : 'Pick your police ride and patrol the city. Call for backup!', W / 2, ly + ls * 0.75 + 26, Math.min(15, W / 28), '#e6edf3', 'center', 600);
+
+    // coins chip
+    const chip = `🪙 ${coinsFound.size} / ${coins.length}`;
+    ctx.fillStyle = 'rgba(16,22,32,0.7)'; roundRect(14, 14, coinsFound.size ? 150 : 92, 34, 17); ctx.fill();
+    text(chip, 14 + 46, 31, 15, '#ffd166', 'center', 800);
+    if (coinsFound.size) { buttons.push({ x: 100, y: 14, w: 64, h: 34, action: () => { if (confirm('Hide all the coins again?')) resetCoins(); } }); text('reset', 134, 31, 12, '#c9d1d9', 'center', 700); }
+
+    // vehicle in a spotlight
+    const v = VEHICLES[carIndex];
+    const cy = clamp(H * 0.44, 200, 380), sc = clamp(H / 260, 1.6, 3.1);
+    const sp = ctx.createRadialGradient(W / 2, cy, 0, W / 2, cy, 40 * sc * 2.2);
+    sp.addColorStop(0, 'rgba(255,255,255,0.28)'); sp.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sp; ctx.fillRect(W / 2 - 300, cy - 300, 600, 600);
+    ctx.save(); ctx.translate(W / 2, cy); ctx.scale(sc, sc); ctx.rotate(-Math.PI / 2 + Math.sin(now * 1.2) * 0.35);
+    drawCarShape(v, v.color, { now });
+    ctx.restore();
+    const ax = Math.min(W * 0.3, 250);
+    button(W / 2 - ax - 30, cy - 30, 60, 60, '◀', () => changeCar(-1), '#ffffff');
+    button(W / 2 + ax - 30, cy - 30, 60, 60, '▶', () => changeCar(1), '#ffffff');
+    const ny = cy + 36 * sc + 26;
+    text(v.name, W / 2, ny, 34, v.color === '#f1f1f1' ? '#ffffff' : (v.color === '#16181d' || v.color === '#1d2a44' ? '#ffffff' : v.color));
+    text(`${v.kind}  ·  ${carIndex + 1} / ${VEHICLES.length}`, W / 2, ny + 30, 16, '#c9d1d9', 'center', 600);
+    text(v.blurb, W / 2, ny + 56, Math.min(15, W / 30), '#e6edf3', 'center', 600);
+
+    // stats card (its own small card, beside the vehicle on wide screens)
+    const bars = statBars(v), cw = 230, ch = 30 + bars.length * 24;
+    const cx0 = wide ? W - cw - 24 : (W - cw) / 2, cy0 = wide ? cy - ch / 2 : ny + 76;
+    if (wide || cy0 + ch < H - 150) {
+      ctx.fillStyle = 'rgba(16,22,32,0.78)'; roundRect(cx0, cy0, cw, ch, 16); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 2; roundRect(cx0, cy0, cw, ch, 16); ctx.stroke();
+      bars.forEach(([label, val], i) => {
+        const y = cy0 + 26 + i * 24;
+        text(label, cx0 + 16, y, 13, '#c9d1d9', 'left', 700);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(cx0 + 104, y - 6, cw - 104 - 16, 12, 6); ctx.fill();
+        ctx.fillStyle = '#06d6a0'; roundRect(cx0 + 104, y - 6, Math.max(12, (cw - 104 - 16) * clamp(val, 0.05, 1)), 12, 6); ctx.fill();
+      });
+    }
+
+    // buttons
+    if (wide) {
+      const bw = 290, by = H - 96;
+      button(W / 2 - bw - 10, by, bw, 62, 'START DRIVING', resetRace);
+      button(W / 2 + 10, by, bw, 62, '👥 2 PLAYER ONLINE', () => { titleMode = 'online'; }, '#7df9ff');
+    } else {
+      const bw = Math.min(W - 40, 360);
+      button((W - bw) / 2, H - 146, bw, 56, 'START DRIVING', resetRace);
+      button((W - bw) / 2, H - 84, bw, 50, '👥 2 PLAYER ONLINE', () => { titleMode = 'online'; }, '#7df9ff');
+    }
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
-    text(help, W / 2, y + h - 2 + 18 < H ? y + h + 18 : y + h - 10, 14, '#e6edf3', 'center', 600);
-    if (false) text('Best time: ' + fmtTime(bestTime), W / 2, y - 16 > 10 ? y - 16 : y + 12, 15, '#ffd166', 'center', 700);
+    text(help, W / 2, H - 20, 14, '#e6edf3', 'center', 600);
   }
 
   function drawGarage(now) {
