@@ -484,7 +484,7 @@
   let banner = null; // { text, sub, color, t }
   let particles = [];
   let titleCam = { t: 0 };
-  let timesPulled = 0, timesEscaped = 0;
+  let timesPulled = 0, timesEscaped = 0, timesCaught = 0;
 
   function spawnCop(near) {
     const t = near ? randomRoadTile(near, 900) : randomRoadTile({ x: 43 * T, y: 28 * T }, 900);
@@ -503,6 +503,15 @@
       newWanderTarget(c);
       civs.push(c);
     }
+    // Two speeders: they race around the city and show up RED on the map while they are speeding
+    for (let i = 0; i < 2; i++) {
+      const t = randomRoadTile({ x: 43 * T, y: 28 * T }, 900);
+      const spec = { name: 'Speeder', shape: 'car', color: ['#f4a261', '#3a86ff'][i], trim: '#ddd',
+        maxSp: 520, accel: 420, turn: 3.0, grip: 7.5, mass: 1.1, len: 44, wid: 22, stealth: 1 };
+      const c = makeCar(spec, (t[0] + 0.5) * T, (t[1] + 0.5) * T, 0, { isCiv: true, isSpeeder: true, speeding: true, speedT: rand(14, 20) + i * 6, stopT: 0, catchT: 0 });
+      newWanderTarget(c);
+      civs.push(c);
+    }
     cops = []; backupPick = []; backupCd = 0;
     for (let i = 0; i < 4; i++) cops.push(spawnCop());
   }
@@ -517,7 +526,7 @@
     all = [player, ...rivals, ...cops, ...civs];
     raceTime = 0; countdown = 0; cpIndex = 0; finishOrder = [];
     chasing = false; chaseTime = 0; bustMeter = 0; escapeMeter = 0; copCooldown = 4;
-    banner = null; particles = []; timesPulled = 0; timesEscaped = 0;
+    banner = null; particles = []; timesPulled = 0; timesEscaped = 0; timesCaught = 0;
     state = 'race';
   }
 
@@ -902,8 +911,32 @@
     src.connect(f).connect(g).connect(audio.destination); src.start(t);
   }
 
+  function updateSpeeder(c, dt) {
+    if (c.stopT > 0) { // pulled over: sits still for a few seconds
+      c.stopT -= dt; c.speeding = false; c.mul = 1; drive(c, -1, 0, dt); return;
+    }
+    c.speedT -= dt;
+    if (c.speedT <= 0) {
+      c.speeding = !c.speeding; c.speedT = c.speeding ? rand(14, 20) : rand(6, 10);
+      if (c.speeding && state === 'race') flash('🚨 A car is speeding! Find the red dot on the map', '#ff6b6b');
+    }
+    c.mul = c.speeding ? 1 : 0.4;
+    const nt = navTarget(c, c.field);
+    if (!nt || nt.dist <= 0) { newWanderTarget(c); drive(c, 0, 0, dt); return; }
+    const k = aiControls(c, nt.x, nt.y, dt, c.speeding ? 1 : 0.6);
+    drive(c, k.thr, k.steer, dt);
+    // Catch it: stay right next to a speeding car for a moment
+    if (state === 'race' && c.speeding && Math.hypot(c.x - player.x, c.y - player.y) < 95 && player.z < 80) c.catchT += dt;
+    else c.catchT = Math.max(0, c.catchT - dt);
+    if (c.catchT >= 1.5) {
+      c.catchT = 0; c.stopT = 4; c.speeding = false; c.speedT = rand(8, 12); timesCaught++;
+      showBanner('🚔 SPEEDER CAUGHT!', 'Nice work, officer!', '#06d6a0', 2.4);
+      [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'square', 0.07), i * 80));
+    }
+  }
   function updateTraffic(dt) {
     for (const c of civs) {
+      if (c.isSpeeder) { updateSpeeder(c, dt); continue; }
       const nt = navTarget(c, c.field);
       if (!nt || nt.dist <= 0) { newWanderTarget(c); drive(c, 0, 0, dt); continue; }
       const k = aiControls(c, nt.x, nt.y, dt, 0.6);
@@ -1399,7 +1432,10 @@
       const cp = CHECKPOINTS[player.cp];
       ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x + cp.x * k, y + cp.y * k, 5 + Math.sin(now * 6), 0, 7); ctx.stroke();
     }
-    for (const c of civs) dot(c, 'rgba(255,255,255,0.5)', 1.5);
+    for (const c of civs) {
+      if (c.isSpeeder && c.speeding) dot(c, Math.floor(now * 6) % 2 ? '#ff2d55' : '#ff8fa3', 3.5);
+      else dot(c, 'rgba(255,255,255,0.5)', 1.5);
+    }
     for (const c of cops) dot(c, c.siren ? (Math.floor(now * 8) % 2 ? '#ff2d55' : '#2d7dff') : '#9db4ff', 2.5);
     for (const r of rivals) dot(r, '#ffb703', 3);
     dot(player, '#ffffff', 4); dot(player, player.spec.color, 2.6);
@@ -1469,7 +1505,7 @@
     ctx.fillStyle = 'rgba(10,14,22,0.55)'; ctx.fillRect(0, 0, W, 52);
     text('🏁 ' + fmtTime(raceTime), 16, 27, small ? 18 : 22, '#ffffff', 'left', 700);
     text(`🪙 ${coinsFound.size}/${coins.length}`, small ? 112 : 140, 27, small ? 16 : 20, '#ffd166', 'left', 800);
-    text(`Escaped: ${timesEscaped}   Pulled over: ${timesPulled}`, W / 2 + (small ? 30 : 40), 27, small ? 13 : 17, '#ffd166', 'center', 700);
+    text(`🚔 Speeders caught: ${timesCaught}`, W / 2 + (small ? 30 : 40), 27, small ? 13 : 17, '#ffd166', 'center', 700);
     // pause + mute buttons
     buttons.push({ x: W - 56, y: 6, w: 46, h: 40, action: togglePause });
     ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(W - 56, 6, 46, 40, 10); ctx.fill();
@@ -1613,6 +1649,7 @@
     ctx.drawImage(mini, x, y, s, sh);
     const spot = (car, color, r) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x + car.x * k, y + car.y * k, r, 0, 7); ctx.fill(); };
     for (const r of rivals) spot(r, '#ffb703', 3);
+    for (const c of civs) if (c.isSpeeder && c.speeding) spot(c, Math.floor(now * 6) % 2 ? '#ff2d55' : '#ff8fa3', 5);
     for (const cop of cops) {
       const px = x + cop.x * k, py = y + cop.y * k, picked = backupPick.indexOf(cop);
       if (!backupOK(cop)) { spot(cop, '#ff2d55', 4); continue; } // busy chasing: can't be called

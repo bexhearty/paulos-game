@@ -3,6 +3,8 @@
 Drive anywhere you like around a cartoon San Francisco. You play the police now, so no one chases you.
 Explore, collect coins and call in backup.
 
+**Speeders:** two cars race around the city and show up as flashing **red dots** on the map while they're speeding (they slow down for a few seconds now and then). Catch one by staying right next to it for a moment. It pulls over and you score a catch.
+
 **Play:** https://bexhearty.github.io/paulos-game/
 
 ## Controls
