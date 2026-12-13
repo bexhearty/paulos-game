@@ -911,6 +911,8 @@
     }
   }
 
+  // You ARE the police now, so the other police cars never chase you. Set to true for the old game.
+  const CHASE_PLAYER = false;
   function updateCops(dt, racing) {
     copCooldown = Math.max(0, copCooldown - dt);
     if (racing) backupCd = Math.max(0, backupCd - dt);
@@ -938,7 +940,7 @@
       }
       if (cop.mode === 'stop') { cop.stopT -= dt; if (cop.stopT <= 0) { cop.mode = 'patrol'; newWanderTarget(cop); } drive(cop, -1, 0, dt); continue; }
       // Spotting the player
-      if (racing && cop.mode === 'patrol' && copCooldown <= 0 && !player.finished) {
+      if (CHASE_PLAYER && racing && cop.mode === 'patrol' && copCooldown <= 0 && !player.finished) {
         const seeR = 330 * player.spec.stealth;
         if (d < seeR && speedOf(player) > 250) startChase(cop);
       }
@@ -1026,7 +1028,7 @@
         b.vx += imp * ma * nx; b.vy += imp * ma * ny;
         if ((a.isPlayer || b.isPlayer) && -rv > 120) { beep(150, 0.12, 'square', 0.08); smoke((a.x + b.x) / 2, (a.y + b.y) / 2, 5); }
         // Bumping a cop gets their attention!
-        if (state === 'race' && copCooldown <= 0 && ((a.isPlayer && b.isCop) || (b.isPlayer && a.isCop))) {
+        if (CHASE_PLAYER && state === 'race' && copCooldown <= 0 && ((a.isPlayer && b.isCop) || (b.isPlayer && a.isCop))) {
           const cop = a.isCop ? a : b;
           if (cop.mode === 'patrol') startChase(cop);
         }

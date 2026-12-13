@@ -1,7 +1,7 @@
 # SF Street Race
 
-Drive anywhere you like around a cartoon San Francisco. If the police spot you speeding, they'll chase you.
-Get far enough away to escape and earn a nitro boost. If they box you in while you're slow, you get pulled over.
+Drive anywhere you like around a cartoon San Francisco. You play the police now, so no one chases you.
+Explore, collect coins and call in backup.
 
 **Play:** https://bexhearty.github.io/paulos-game/
 
@@ -12,7 +12,7 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 
 3D uses [three.js](https://threejs.org) r128 (MIT), included as `three.min.js`.
 
-**Jump:** tap JUMP (or press Space) to hop over traffic and police cars. Cops can't pull you over in mid-air.
+**Jump:** tap JUMP (or press Space) to hop over traffic and other cars.
 
 **Rocket car:** the fastest vehicle. Tap 🚀 (or press B) to blast off; it recharges in a few seconds.
 
@@ -28,6 +28,6 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 
 **Request backup:** tap 📻 BACKUP (or press R). The game pauses and shows the map. Tap up to 3 police cars, then SEND. They turn on their sirens, drive to you and escort you for 40 seconds. The radio recharges for 15 seconds before you can call again. Cars that are busy chasing you can't be called.
 
-Change vehicles in the garage on the start screen or from the pause menu. The garage is locked during a police chase.
+Change vehicles in the garage on the start screen or from the pause menu.
 
 It's a single `index.html` with no build step and no dependencies.
