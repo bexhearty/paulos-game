@@ -887,37 +887,52 @@
   }
   function quitToMenu() { netClose(); player2 = null; rebuildAll(); state = 'title'; garageFrom = 'title'; titleMode = 'main'; }
 
-  function netHost() {
-    net.role = 'host'; net.status = 'Starting…'; net.code = ''; titleMode = 'lobby';
-    loadPeerJS(() => tryHost(0), netFail);
+  // Both players type the same passcode. The room name is a scrambled (hashed) version of it,
+  // so the passcode itself is never sent anywhere and only someone who knows it can find the game.
+  function askPasscode(who) {
+    const raw = prompt(who === 'host'
+      ? 'Make up a passcode (at least 4 letters or numbers).\nYour friend must type the exact same passcode to join you:'
+      : 'Type the passcode you and your friend agreed on:');
+    const pass = (raw || '').trim().toLowerCase();
+    if (!raw) return null;
+    if (pass.length < 4) { flash('The passcode needs at least 4 letters or numbers', '#ffd166'); return null; }
+    return pass;
   }
-  function tryHost(n) {
-    if (net.role !== 'host') return;
-    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-    let code = ''; for (let i = 0; i < 4; i++) code += letters[(Math.random() * letters.length) | 0];
-    const peer = new Peer(PEER_PREFIX + code);
-    net.peer = peer;
-    peer.on('open', () => { net.code = code; net.status = 'Waiting for your friend to join…'; });
-    peer.on('connection', conn => { if (net.conn) { conn.close(); return; } setupConn(conn); });
-    peer.on('error', e => {
-      if (e.type === 'unavailable-id' && n < 6) { try { peer.destroy(); } catch (_) {} tryHost(n + 1); }
-      else netFail('Connection problem (' + e.type + ')');
-    });
+  async function passRoom(pass) {
+    const text = 'sf-street-race-v1:' + pass;
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return PEER_PREFIX + Array.from(new Uint8Array(buf)).slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) { // very old browser: a simple scramble instead
+      let h1 = 5381, h2 = 52711;
+      for (let i = 0; i < text.length; i++) { h1 = (h1 * 33) ^ text.charCodeAt(i); h2 = (h2 * 31 + text.charCodeAt(i)) | 0; }
+      return PEER_PREFIX + (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16);
+    }
+  }
+  function netHost() {
+    const pass = askPasscode('host'); if (!pass) return;
+    net.role = 'host'; net.status = 'Starting…'; net.code = pass; titleMode = 'lobby';
+    loadPeerJS(() => passRoom(pass).then(room => {
+      if (net.role !== 'host') return;
+      const peer = new Peer(room);
+      net.peer = peer;
+      peer.on('open', () => { net.status = 'Waiting for your friend to type the same passcode…'; });
+      peer.on('connection', conn => { if (net.conn) { conn.close(); return; } setupConn(conn); });
+      peer.on('error', e => netFail(e.type === 'unavailable-id' ? 'Someone is already using that passcode. Pick a different one.' : 'Connection problem (' + e.type + ')'));
+    }), netFail);
   }
   function netJoin() {
-    const raw = prompt("Type your friend's 4-letter code:");
-    const code = (raw || '').trim().toUpperCase();
-    if (code.length !== 4) return;
-    net.role = 'guest'; net.code = code; net.status = 'Connecting…'; titleMode = 'lobby';
-    loadPeerJS(() => {
+    const pass = askPasscode('guest'); if (!pass) return;
+    net.role = 'guest'; net.code = pass; net.status = 'Connecting…'; titleMode = 'lobby';
+    loadPeerJS(() => passRoom(pass).then(room => {
       if (net.role !== 'guest') return;
       const peer = new Peer(); net.peer = peer;
       peer.on('open', () => {
-        setupConn(peer.connect(PEER_PREFIX + code, { reliable: true }));
-        net.joinTimer = setTimeout(() => { if (!net.connected) netFail("Couldn't find that game. Check the code."); }, 15000);
+        setupConn(peer.connect(room, { reliable: true }));
+        net.joinTimer = setTimeout(() => { if (!net.connected) netFail("Couldn't find a game with that passcode."); }, 15000);
       });
-      peer.on('error', e => netFail(e.type === 'peer-unavailable' ? "Couldn't find that game. Check the code." : 'Connection problem (' + e.type + ')'));
-    }, netFail);
+      peer.on('error', e => netFail(e.type === 'peer-unavailable' ? "Couldn't find a game with that passcode. Check it and that your friend is hosting." : 'Connection problem (' + e.type + ')'));
+    }), netFail);
   }
   function setupConn(conn) {
     net.conn = conn;
@@ -1656,16 +1671,14 @@
     panel(x, y, w, h);
     text('👥 2 PLAYER ONLINE', W / 2, y + 38, Math.min(30, w / 12), '#ffd166');
     if (titleMode === 'online') {
-      text('Play together on two devices.', W / 2, y + 78, 16, '#e6edf3', 'center', 600);
+      text('Both devices type the same passcode.', W / 2, y + 78, 16, '#e6edf3', 'center', 600);
       text('Pick your vehicle on the main screen first.', W / 2, y + 100, 14, '#c9d1d9', 'center', 600);
       button(x + 30, y + 130, w - 60, 56, 'HOST A GAME', netHost);
       button(x + 30, y + 198, w - 60, 56, 'JOIN A GAME', netJoin, '#ffffff');
       button(x + 30, y + 276, w - 60, 54, 'BACK', () => { titleMode = 'main'; }, '#8a8f98');
     } else { // lobby
-      if (net.role === 'host') {
-        text('Tell your friend this code:', W / 2, y + 84, 16, '#e6edf3', 'center', 600);
-        text(net.code || '····', W / 2, y + 150, 72, '#06d6a0', 'center', 800);
-      } else text('Joining ' + net.code + '…', W / 2, y + 130, 28, '#06d6a0', 'center', 800);
+      text(net.role === 'host' ? 'Your friend must type this passcode:' : 'Using passcode:', W / 2, y + 84, 16, '#e6edf3', 'center', 600);
+      text(net.code, W / 2, y + 150, Math.min(54, (w - 40) / Math.max(4, net.code.length) * 1.5), '#06d6a0', 'center', 800);
       text(net.status, W / 2, y + 214, 16, '#e6edf3', 'center', 600);
       button(x + 30, y + 256, w - 60, 54, 'CANCEL', () => { netClose(); titleMode = 'main'; }, '#ff8fa3');
     }
