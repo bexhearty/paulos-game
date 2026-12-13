@@ -22,7 +22,9 @@ Get far enough away to escape and earn a nitro boost. If they box you in while y
 
 **Mill Valley:** cross the Golden Gate Bridge, follow Highway 101 past Sausalito and over the Richardson Bay Bridge to Mill Valley, with redwoods and Mount Tam behind it.
 
-**Police garage:** every vehicle you can pick is a police vehicle: cruiser, muscle car, motorbike, S.W.A.T. van, rocket cruiser and a police jet.
+**Police garage:** every vehicle you can pick is a police vehicle: cruiser, muscle car, motorbike, S.W.A.T. van, rocket cruiser, a police helicopter and a police jet.
+
+**Police chopper:** no runway needed. Tap TAKE OFF (or Space) and it lifts straight up. Up/down moves it forward and back, left/right turns it, and it hovers in place when you let go. Hold ▲ / ▼ (or E / Q) to climb and descend, and tap LAND to come down gently on an open road. It can't stall, but it's slower than the jet, and buildings still block low flying.
 
 **Request backup:** tap 📻 BACKUP (or press R). The game pauses and shows the map. Tap up to 3 police cars, then SEND. They turn on their sirens, drive to you and escort you for 40 seconds. The radio recharges for 15 seconds before you can call again. Cars that are busy chasing you can't be called.
 
