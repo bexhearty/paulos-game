@@ -158,8 +158,8 @@
   // =====================================================================
   //  Vehicles
   // =====================================================================
-  // The garage only offers police vehicles.
-  const VEHICLES = [
+  // Police role: the garage only offers police vehicles.
+  const POLICE_RIDES = [
     { id: 'patrol', name: 'Patrol', kind: 'Police cruiser', shape: 'police', color: '#16181d', trim: '#ffffff',
       maxSp: 560, accel: 430, turn: 3.2, grip: 7.5, mass: 1.1, len: 46, wid: 23, stealth: 1,
       blurb: 'The classic black-and-white cruiser. A great all-rounder.' },
@@ -210,6 +210,8 @@
       maxSp: 560, flySp: 1000, accel: 520, turn: 2.6, grip: 9, mass: 1.6, len: 70, wid: 30, stealth: 1.5,
       blurb: 'Drive it like a car, then tap TAKE OFF to fly over the city!' },
   ];
+  // The vehicle list for whichever role you picked (police or speeder)
+  const VEHICLES = POLICE_RIDES.slice();
   const JET_SPEC = { name: 'Jet', shape: 'jet', color: '#7d858e', trim: '#555d66', len: 70, wid: 30, mass: 2 };
   const CRUISE = 520;
   const POLICE = { name: 'Police', shape: 'police', color: '#16181d', trim: '#ffffff',
@@ -223,8 +225,14 @@
     ['Sneaky', (1 - v.stealth) / 0.6],
   ];
 
+  // Role: play as the police (catch speeders) or as a speeder (outrun the cops)
+  let role = 'police';
+  try { if (localStorage.getItem('sf-role') === 'speeder') role = 'speeder'; } catch (e) {}
+  const carKey = () => role === 'speeder' ? 'sf-car-speeder' : 'sf-car';
+  VEHICLES.length = 0; VEHICLES.push(...(role === 'speeder' ? RIVAL_RIDES : POLICE_RIDES));
+  let CHASE_PLAYER = role === 'speeder'; // speeders get chased by the cops
   let carIndex = 0;
-  try { carIndex = clamp(parseInt(localStorage.getItem('sf-car') || '0', 10) || 0, 0, VEHICLES.length - 1); } catch (e) {}
+  try { carIndex = clamp(parseInt(localStorage.getItem(carKey()) || '0', 10) || 0, 0, VEHICLES.length - 1); } catch (e) {}
   let bestTime = 0;
   try { bestTime = parseFloat(localStorage.getItem('sf-best') || '0') || 0; } catch (e) {}
   const saveLS = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) {} };
@@ -504,7 +512,7 @@
       civs.push(c);
     }
     // Two speeders: they race around the city and show up RED on the map while they are speeding
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < (role === 'police' ? 2 : 0); i++) {
       const t = randomRoadTile({ x: 43 * T, y: 28 * T }, 900);
       const spec = { name: 'Speeder', shape: 'car', color: ['#f4a261', '#3a86ff'][i], trim: '#ddd',
         maxSp: 520, accel: 420, turn: 3.0, grip: 7.5, mass: 1.1, len: 44, wid: 22, stealth: 1 };
@@ -684,9 +692,19 @@
     beep(180, 0.6, 'sawtooth', 0.12, 500);
     smoke(player.x - Math.cos(player.a) * 30, player.y - Math.sin(player.a) * 30, 10);
   }
+  function setRole(r) {
+    if (r === role || net.role) return;
+    role = r; saveLS('sf-role', r);
+    VEHICLES.length = 0; VEHICLES.push(...(r === 'speeder' ? RIVAL_RIDES : POLICE_RIDES));
+    carIndex = 0;
+    try { carIndex = clamp(parseInt(localStorage.getItem(carKey()) || '0', 10) || 0, 0, VEHICLES.length - 1); } catch (e) {}
+    CHASE_PLAYER = r === 'speeder';
+    initTraffic(); rebuildAll();
+    beep(r === 'speeder' ? 420 : 620, 0.08, 'square', 0.06);
+  }
   function changeCar(d) {
     carIndex = (carIndex + d + VEHICLES.length) % VEHICLES.length;
-    saveLS('sf-car', carIndex);
+    saveLS(carKey(), carIndex);
     if (player && garageFrom === 'pause') { player.fly = false; player.spec = VEHICLES[carIndex]; player.color = player.spec.color; player.rad = player.spec.wid * 0.6 + 2; }
     beep(500 + carIndex * 60, 0.06, 'square', 0.06);
   }
@@ -713,7 +731,7 @@
   let backupPick = [], backupCd = 0;
   const backupOK = cop => cop.mode !== 'chase' && cop.mode !== 'stop';
   function openBackup() {
-    if (state !== 'race') return;
+    if (state !== 'race' || role !== 'police') return;
     if (backupCd > 0) { flash('Radio recharging… ' + Math.ceil(backupCd) + 's', '#ffd166'); return; }
     backupPick = []; state = 'backup'; keys.clear(); releasePad();
   }
@@ -1132,8 +1150,6 @@
     }
   }
 
-  // You ARE the police now, so the other police cars never chase you. Set to true for the old game.
-  const CHASE_PLAYER = false;
   function updateCops(dt, racing) {
     copCooldown = Math.max(0, copCooldown - dt);
     if (racing) backupCd = Math.max(0, backupCd - dt);
@@ -1677,7 +1693,7 @@
     text('👥 2 PLAYER ONLINE', W / 2, y + 38, Math.min(30, w / 12), '#ffd166');
     if (titleMode === 'online') {
       text('The computer makes a code. Your friend types it.', W / 2, y + 78, 16, '#e6edf3', 'center', 600);
-      text('You can change vehicles any time from the pause menu.', W / 2, y + 100, 14, '#c9d1d9', 'center', 600);
+      text('Online games are police only. Change vehicles from the pause menu.', W / 2, y + 100, 13, '#c9d1d9', 'center', 600);
       button(x + 30, y + 130, w - 60, 56, 'HOST A GAME', netHost);
       button(x + 30, y + 198, w - 60, 56, 'JOIN A GAME', netJoin, '#ffffff');
       button(x + 30, y + 276, w - 60, 54, 'BACK', () => { titleMode = 'main'; }, '#8a8f98');
@@ -1690,6 +1706,8 @@
   }
 
   // Home screen: no big box. A logo up top, the vehicle floating in a spotlight, a small stats card, and big buttons below.
+  function goOnline() { setRole('police'); titleMode = 'online'; } // online games are police only
+
   function drawTitle(now) {
     if (titleMode !== 'main') { drawOnlinePanels(now); return; }
     const wide = W >= 700, small = H < 560;
@@ -1706,8 +1724,20 @@
     ctx.lineWidth = ls / 5; ctx.strokeStyle = 'rgba(10,14,22,0.9)'; ctx.strokeText('SF STREET RACE', W / 2, ly);
     const lg = ctx.createLinearGradient(0, ly - ls / 2, 0, ly + ls / 2); lg.addColorStop(0, '#fff3b0'); lg.addColorStop(1, '#ff9f1c');
     ctx.fillStyle = lg; ctx.fillText('SF STREET RACE', W / 2, ly);
-    text('🚔  POLICE PATROL  🚔', W / 2, ly + ls * 0.75, Math.min(18, W / 22), '#9ad1ff', 'center', 800);
-    text(coinsFound.size ? 'Welcome back, officer! Pick your ride.' : 'Pick your police ride and patrol the city. Call for backup!', W / 2, ly + ls * 0.75 + 26, Math.min(15, W / 28), '#e6edf3', 'center', 600);
+    const cop = role === 'police';
+    text(cop ? '🚔  POLICE PATROL  🚔' : '🏎️  STREET RACER  🏎️', W / 2, ly + ls * 0.75, Math.min(18, W / 22), cop ? '#9ad1ff' : '#ffb703', 'center', 800);
+    text(cop ? (coinsFound.size ? 'Welcome back, officer! Pick your ride.' : 'Pick your police ride and patrol the city. Call for backup!')
+             : (coinsFound.size ? 'Welcome back, racer! Pick your ride.' : 'Pick your getaway ride and outrun the cops!'), W / 2, ly + ls * 0.75 + 26, Math.min(15, W / 28), '#e6edf3', 'center', 600);
+    { // who do you want to be?
+      const rw = Math.min(170, (W - 50) / 2), ry = ly + ls * 0.75 + 46;
+      for (const [r, label, col] of [['police', '🚔 POLICE', '#2d7dff'], ['speeder', '🏎️ SPEEDER', '#ff6b35']]) {
+        const sel = role === r, rx = r === 'police' ? W / 2 - rw - 6 : W / 2 + 6;
+        buttons.push({ x: rx, y: ry, w: rw, h: 38, action: () => setRole(r) });
+        ctx.fillStyle = sel ? col : 'rgba(16,22,32,0.72)'; roundRect(rx, ry, rw, 38, 19); ctx.fill();
+        ctx.strokeStyle = sel ? '#ffffff' : 'rgba(255,255,255,0.25)'; ctx.lineWidth = sel ? 3 : 2; roundRect(rx, ry, rw, 38, 19); ctx.stroke();
+        text(label, rx + rw / 2, ry + 19, 15, sel ? '#ffffff' : '#c9d1d9', 'center', 800);
+      }
+    }
 
     // coins chip
     const chip = `🪙 ${coinsFound.size} / ${coins.length}`;
@@ -1717,7 +1747,7 @@
 
     // vehicle in a spotlight
     const v = VEHICLES[carIndex];
-    const cy = clamp(H * 0.44, 200, 380), sc = clamp(H / 260, 1.6, 3.1);
+    const cy = clamp(H * 0.48, 235, 400), sc = clamp((H - 250) / 250, 1.5, 3.0);
     const sp = ctx.createRadialGradient(W / 2, cy, 0, W / 2, cy, 40 * sc * 2.2);
     sp.addColorStop(0, 'rgba(255,255,255,0.28)'); sp.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = sp; ctx.fillRect(W / 2 - 300, cy - 300, 600, 600);
@@ -1750,11 +1780,11 @@
     if (wide) {
       const bw = 290, by = H - 96;
       button(W / 2 - bw - 10, by, bw, 62, 'START DRIVING', resetRace);
-      button(W / 2 + 10, by, bw, 62, '👥 2 PLAYER ONLINE', () => { titleMode = 'online'; }, '#7df9ff');
+      button(W / 2 + 10, by, bw, 62, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
     } else {
       const bw = Math.min(W - 40, 360);
       button((W - bw) / 2, H - 146, bw, 56, 'START DRIVING', resetRace);
-      button((W - bw) / 2, H - 84, bw, 50, '👥 2 PLAYER ONLINE', () => { titleMode = 'online'; }, '#7df9ff');
+      button((W - bw) / 2, H - 84, bw, 50, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
     }
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
     text(help, W / 2, H - 20, 14, '#e6edf3', 'center', 600);
@@ -1774,7 +1804,7 @@
     ctx.fillStyle = 'rgba(10,14,22,0.55)'; ctx.fillRect(0, 0, W, 52);
     text('🏁 ' + fmtTime(raceTime), 16, 27, small ? 18 : 22, '#ffffff', 'left', 700);
     text(`🪙 ${coinsFound.size}/${coins.length}`, small ? 112 : 140, 27, small ? 16 : 20, '#ffd166', 'left', 800);
-    text(`🚔 Speeders caught: ${timesCaught}`, W / 2 + (small ? 30 : 40), 27, small ? 13 : 17, '#ffd166', 'center', 700);
+    text(role === 'police' ? `🚔 Speeders caught: ${timesCaught}` : `Escaped: ${timesEscaped}   Pulled over: ${timesPulled}`, W / 2 + (small ? 30 : 40), 27, small ? 13 : 17, '#ffd166', 'center', 700);
     // pause + mute buttons
     buttons.push({ x: W - 56, y: 6, w: 46, h: 40, action: togglePause });
     ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(W - 56, 6, 46, 40, 10); ctx.fill();
@@ -1788,7 +1818,7 @@
 
     drawMinimap(now);
 
-    { // Request backup button
+    if (role === 'police') { // Request backup button
       const bw = small ? 104 : 124, bx = 12, by = 60, ready = backupCd <= 0;
       buttons.push({ x: bx, y: by, w: bw, h: 40, action: openBackup });
       ctx.fillStyle = ready ? 'rgba(45,125,255,0.85)' : 'rgba(0,0,0,0.5)'; roundRect(bx, by, bw, 40, 10); ctx.fill();

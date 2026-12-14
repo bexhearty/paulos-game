@@ -1,7 +1,11 @@
 # SF Street Race
 
-Drive anywhere you like around a cartoon San Francisco. You play the police now, so no one chases you.
-Explore, collect coins and call in backup.
+Drive anywhere you like around a cartoon San Francisco. On the home screen, pick who you want to be:
+
+- **🚔 Police:** pick a police vehicle, catch speeding cars (they show as flashing red dots on the map) and call in backup. Nobody chases you.
+- **🏎️ Speeder:** pick a getaway ride (sports car, muscle car, taxi, motorbike, van, cable car, rocket car or fighter jet). If the police spot you speeding, they'll chase you. Get far enough away to escape and earn a nitro boost. If they box you in while you're slow, you get pulled over.
+
+Your choice is remembered. 2 player online is police only.
 
 **2 player online (co-op):** tap 👥 2 PLAYER ONLINE. One player taps HOST A GAME and the computer makes up a 6-letter code. The other player taps JOIN A GAME and types that code. Only a device that types the right code can join. You share the same city, see each other on the map (cyan dot) and work together: either of you can catch speeders (one shared count) and call backup. You can change vehicles any time from the pause menu, even in an online game. The host's device runs the cops and traffic, so the host should keep the game open. The code is scrambled before it's used, so it's never sent anywhere as typed. Online play loads [PeerJS](https://peerjs.com) (only when you tap 2 PLAYER) and uses its free public server to connect the two devices. It may not work on every network.
 
