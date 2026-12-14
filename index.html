@@ -536,6 +536,7 @@
     rebuildAll();
     raceTime = 0; countdown = 0; cpIndex = 0; finishOrder = [];
     chasing = false; chaseTime = 0; bustMeter = 0; escapeMeter = 0; copCooldown = 4;
+    sirenOn = false;
     banner = null; particles = []; timesPulled = 0; timesEscaped = 0; timesCaught = 0;
     state = 'race';
   }
@@ -580,6 +581,9 @@
   };
   window.addEventListener('keydown', e => {
     initAudio();
+    if ((e.key === 's' || e.key === 'S') && role === 'police' && state === 'race') { // in police mode S is the siren (use the down arrow to brake)
+      e.preventDefault(); if (!e.repeat) toggleSiren(); return;
+    }
     const k = KEYMAP[e.key];
     if (k) { keys.add(k); e.preventDefault(); }
     if (e.repeat) return;
@@ -729,6 +733,13 @@
   // ---------- Request backup: the game pauses and you tap up to 3 police cars on the map ----------
   const BACKUP_MAX = 3, BACKUP_TIME = 40, BACKUP_RECHARGE = 15;
   let backupPick = [], backupCd = 0;
+  let sirenOn = false; // police mode: your own siren (S key or the 🚨 button)
+  function toggleSiren() {
+    if (state !== 'race' || role !== 'police') return;
+    sirenOn = !sirenOn;
+    beep(sirenOn ? 880 : 440, 0.1, 'square', 0.06);
+    flash(sirenOn ? '🚨 Siren ON' : 'Siren off', sirenOn ? '#ff6b86' : '#c9d1d9');
+  }
   const backupOK = cop => cop.mode !== 'chase' && cop.mode !== 'stop';
   function openBackup() {
     if (state !== 'race' || role !== 'police') return;
@@ -793,7 +804,7 @@
     engine.o.frequency.setTargetAtTime(player && player.fly ? 70 + player.throttle * 90 + player.speed * 0.05 : 45 + sp * 0.2, t, 0.05);
     engine.g.gain.setTargetAtTime(racing ? 0.045 : 0, t, 0.08);
     siren.o.frequency.setTargetAtTime(720 + 260 * Math.sin(now * 5), t, 0.02);
-    siren.g.gain.setTargetAtTime(racing && chasing ? 0.03 : 0, t, 0.1);
+    siren.g.gain.setTargetAtTime(racing && (chasing || (sirenOn && role === 'police')) ? 0.03 : 0, t, 0.1);
   }
 
   // =====================================================================
@@ -972,13 +983,13 @@
   const myCarState = () => ({
     x: rnd1(player.x), y: rnd1(player.y), a: Math.round(player.a * 1000) / 1000, vx: rnd1(player.vx), vy: rnd1(player.vy), z: rnd1(player.z),
     f: player.fly ? 1 : 0, l: player.landing ? 1 : 0, b: Math.round((player.bank || 0) * 100) / 100, pi: Math.round((player.pitch || 0) * 100) / 100,
-    bo: player.boost > 0 ? 1 : 0, sp: rnd1(player.speed || 0), th: Math.round((player.throttle || 0) * 100) / 100, c: carIndex,
+    bo: player.boost > 0 ? 1 : 0, sr: player.siren ? 1 : 0, sp: rnd1(player.speed || 0), th: Math.round((player.throttle || 0) * 100) / 100, c: carIndex,
   });
   function netApplyOther(m) {
     const o = player2; if (!o || !m) return;
     if (o.tx === undefined) { o.x = m.x; o.y = m.y; o.a = m.a; }
     o.tx = m.x; o.ty = m.y; o.ta = m.a; o.vx = m.vx; o.vy = m.vy; o.z = m.z;
-    o.fly = !!m.f; o.landing = !!m.l; o.bank = m.b; o.pitch = m.pi; o.boost = m.bo ? 1 : 0; o.speed = m.sp; o.throttle = m.th;
+    o.fly = !!m.f; o.landing = !!m.l; o.bank = m.b; o.pitch = m.pi; o.boost = m.bo ? 1 : 0; o.siren = !!m.sr; o.speed = m.sp; o.throttle = m.th;
     if (m.c !== o.carIdx && VEHICLES[m.c]) { o.carIdx = m.c; o.spec = VEHICLES[m.c]; o.color = o.spec.color; o.rad = o.spec.wid * 0.6 + 2; }
   }
   const glide = (c, dt) => {
@@ -1053,6 +1064,7 @@
     } else raceTime += dt;
 
     const racing = gameLive();
+    player.siren = sirenOn && role === 'police';
     // Player
     player.climb = (keys.has('climb') ? 1 : 0) - (keys.has('dive') ? 1 : 0) + altDir;
     const pc = racing && !player.finished ? (window.__game.autopilot ? autopilot(dt) : playerControls()) : { thr: player.finished ? -1 : 0, steer: 0 };
@@ -1709,13 +1721,14 @@
   // ---------- How to play: which button does what (4 short pages with big text) ----------
   const HELP_PAGES = [
     { title: 'THE BASICS', cards: [
-      ['🕹️', 'Drive', 'Arrows / WASD', 'Use the joystick on the left. Up = go. Down = brake. Left and right = steer.'],
+      ['🕹️', 'Drive', 'Arrow keys', 'Use the joystick on the left. Up = go. Down = brake. Left and right = steer.'],
       ['⤴', 'Jump', 'Space', 'Hop over cars and traffic.'],
       ['📷', 'Camera', 'C', 'Change your view of the city.'],
       ['⏸', 'Pause', 'P', 'Stop the game. Change vehicle (G) or quit from here.'],
       ['🔊', 'Sound', 'M', 'Turn the sound on or off.'],
     ] },
     { title: 'POLICE', cards: [
+      ['🚨', 'Siren', 'S', 'Turn your siren and flashing lights on and off. Tap it again to stop it.'],
       ['📻', 'Backup', 'R', 'The map opens. Tap up to 3 police cars, then press SEND. They come and drive with you.'],
       ['🔴', 'Red dots', '', 'A flashing red dot on the map is a speeding car. Stay right next to it to catch it.'],
       ['👥', '2 Player', '', 'One player hosts and shares the code. The other player joins by typing it.'],
@@ -1894,6 +1907,15 @@
       ctx.fillStyle = ready ? 'rgba(45,125,255,0.85)' : 'rgba(0,0,0,0.5)'; roundRect(bx, by, bw, 40, 10); ctx.fill();
       text(ready ? '📻 BACKUP' : '📻 ' + Math.ceil(backupCd) + 's', bx + bw / 2, by + 20, small ? 14 : 16, ready ? '#ffffff' : '#9aa4b2', 'center', 800);
       if (!isTouch && ready) text('R', bx + bw / 2, by + 52, 11, '#c9d1d9', 'center', 700);
+    }
+
+    if (role === 'police') { // Siren button
+      const bw = small ? 104 : 124, bx = 12, by = 106;
+      buttons.push({ x: bx, y: by, w: bw, h: 40, action: toggleSiren });
+      const on = sirenOn && Math.floor(now * 6) % 2 === 0;
+      ctx.fillStyle = sirenOn ? (on ? 'rgba(255,45,85,0.9)' : 'rgba(45,125,255,0.9)') : 'rgba(0,0,0,0.5)'; roundRect(bx, by, bw, 40, 10); ctx.fill();
+      text(sirenOn ? '🚨 SIREN ON' : '🚨 SIREN', bx + bw / 2, by + 20, small ? 13 : 15, '#ffffff', 'center', 800);
+      if (!isTouch) text('S', bx + bw / 2, by + 52, 11, '#c9d1d9', 'center', 700);
     }
 
     { // Jump / take off button

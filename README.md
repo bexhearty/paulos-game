@@ -2,7 +2,7 @@
 
 Drive anywhere you like around a cartoon San Francisco. On the home screen, pick who you want to be:
 
-- **🚔 Police:** pick a police vehicle, catch speeding cars (they show as flashing red dots on the map) and call in backup. Nobody chases you.
+- **🚔 Police:** pick a police vehicle, turn your siren on and off with S (or the 🚨 SIREN button; brake with the ↓ arrow), catch speeding cars (they show as flashing red dots on the map) and call in backup. Nobody chases you.
 - **🏎️ Speeder:** pick a getaway ride (sports car, muscle car, taxi, motorbike, van, cable car, rocket car or fighter jet). If the police spot you speeding, they'll chase you. Get far enough away to escape and earn a nitro boost. If they box you in while you're slow, you get pulled over.
 
 Your choice is remembered. 2 player online is police only.
