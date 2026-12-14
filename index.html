@@ -1804,11 +1804,6 @@
       }
     }
 
-    // how-to-play button (top right)
-    buttons.push({ x: W - 150, y: 14, w: 136, h: 34, action: () => { titleMode = 'help'; } });
-    ctx.fillStyle = 'rgba(16,22,32,0.7)'; roundRect(W - 150, 14, 136, 34, 17); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(W - 150, 14, 136, 34, 17); ctx.stroke();
-    text('❓ HOW TO PLAY', W - 82, 31, 13, '#ffffff', 'center', 800);
     // coins chip
     const chip = `🪙 ${coinsFound.size} / ${coins.length}`;
     ctx.fillStyle = 'rgba(16,22,32,0.7)'; roundRect(14, 14, coinsFound.size ? 150 : 92, 34, 17); ctx.fill();
@@ -1835,7 +1830,7 @@
     // stats card (its own small card, beside the vehicle on wide screens)
     const bars = statBars(v), cw = 230, ch = 30 + bars.length * 24;
     const cx0 = wide ? W - cw - 24 : (W - cw) / 2, cy0 = wide ? cy - ch / 2 : ny + 76;
-    if (wide || cy0 + ch < H - 150) {
+    if (wide || cy0 + ch < H - 235) {
       ctx.fillStyle = 'rgba(16,22,32,0.78)'; roundRect(cx0, cy0, cw, ch, 16); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 2; roundRect(cx0, cy0, cw, ch, 16); ctx.stroke();
       bars.forEach(([label, val], i) => {
@@ -1846,18 +1841,21 @@
       });
     }
 
-    // buttons
+    // buttons: START and ONLINE, then a big HOW TO PLAY in the middle underneath
+    const helpBtn = (by, bw, bh) => button((W - bw) / 2, by, bw, bh, '❓ HOW TO PLAY', () => { titleMode = 'help'; }, '#ffffff');
     if (wide) {
-      const bw = 290, by = H - 96;
+      const bw = 290, by = H - 168;
       button(W / 2 - bw - 10, by, bw, 62, 'START DRIVING', resetRace);
       button(W / 2 + 10, by, bw, 62, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
+      helpBtn(H - 92, 2 * bw + 20, 58);
     } else {
-      const bw = Math.min(W - 40, 360);
-      button((W - bw) / 2, H - 146, bw, 56, 'START DRIVING', resetRace);
-      button((W - bw) / 2, H - 84, bw, 50, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
+      const bw = Math.min(W - 40, 380);
+      button((W - bw) / 2, H - 208, bw, 56, 'START DRIVING', resetRace);
+      button((W - bw) / 2, H - 146, bw, 52, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
+      helpBtn(H - 86, bw, 58);
     }
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
-    text(help, W / 2, H - 20, 14, '#e6edf3', 'center', 600);
+    text(help, W / 2, H - 16, 13, '#e6edf3', 'center', 600);
   }
 
   function drawGarage(now) {
