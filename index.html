@@ -230,7 +230,6 @@
   try { if (localStorage.getItem('sf-role') === 'speeder') role = 'speeder'; } catch (e) {}
   const carKey = () => role === 'speeder' ? 'sf-car-speeder' : 'sf-car';
   VEHICLES.length = 0; VEHICLES.push(...(role === 'speeder' ? RIVAL_RIDES : POLICE_RIDES));
-  let CHASE_PLAYER = role === 'speeder'; // speeders get chased by the cops
   let carIndex = 0;
   try { carIndex = clamp(parseInt(localStorage.getItem(carKey()) || '0', 10) || 0, 0, VEHICLES.length - 1); } catch (e) {}
   let bestTime = 0;
@@ -512,7 +511,7 @@
       civs.push(c);
     }
     // Two speeders: they race around the city and show up RED on the map while they are speeding
-    for (let i = 0; i < (role === 'police' ? 2 : 0); i++) {
+    for (let i = 0; i < (role === 'police' && !net.role ? 2 : 0); i++) {
       const t = randomRoadTile({ x: 43 * T, y: 28 * T }, 900);
       const spec = { name: 'Speeder', shape: 'car', color: ['#f4a261', '#3a86ff'][i], trim: '#ddd',
         maxSp: 520, accel: 420, turn: 3.0, grip: 7.5, mass: 1.1, len: 44, wid: 22, stealth: 1 };
@@ -696,15 +695,27 @@
     beep(180, 0.6, 'sawtooth', 0.12, 500);
     smoke(player.x - Math.cos(player.a) * 30, player.y - Math.sin(player.a) * 30, 10);
   }
-  function setRole(r) {
-    if (r === role || net.role) return;
-    role = r; saveLS('sf-role', r);
+  function applyRole(r, persist) {
+    role = r; if (persist) saveLS('sf-role', r);
     VEHICLES.length = 0; VEHICLES.push(...(r === 'speeder' ? RIVAL_RIDES : POLICE_RIDES));
     carIndex = 0;
     try { carIndex = clamp(parseInt(localStorage.getItem(carKey()) || '0', 10) || 0, 0, VEHICLES.length - 1); } catch (e) {}
-    CHASE_PLAYER = r === 'speeder';
+  }
+  function setRole(r) {
+    if (r === role || net.role) return;
+    applyRole(r, true);
     initTraffic(); rebuildAll();
     beep(r === 'speeder' ? 420 : 620, 0.08, 'square', 0.06);
+  }
+  // Who the cops are chasing: the speeder (you, or your online friend). Only the host runs chases.
+  function chaseTgt() {
+    if (net.role === 'guest') return null;
+    if (role === 'speeder') return player;
+    return net.role === 'host' ? player2 : null;
+  }
+  function humanCop() {
+    if (net.role !== 'host') return null;
+    return role === 'police' ? player : player2;
   }
   function changeCar(d) {
     carIndex = (carIndex + d + VEHICLES.length) % VEHICLES.length;
@@ -894,10 +905,17 @@
     sc.onerror = () => fail('Could not load the online service. Are you connected to the internet?');
     document.head.appendChild(sc);
   }
+  function announceRole() {
+    showBanner(role === 'police' ? '🚔 You are the POLICE' : '🏎️ You are the SPEEDER', role === 'police' ? 'Catch the speeder!' : 'Outrun the police!', role === 'police' ? '#2d7dff' : '#ff6b35', 3.5);
+  }
   function netClose() {
     clearTimeout(net.joinTimer);
     const { conn, peer } = net;
     net.role = null; net.conn = null; net.peer = null; net.connected = false; net.code = '';
+    if (net.restoreRole) { // the joiner goes back to their own role
+      const rr = net.restoreRole; net.restoreRole = null;
+      if (rr !== role) { applyRole(rr, false); try { initTraffic(); rebuildAll(); } catch (e) {} }
+    }
     try { conn && conn.close(); } catch (e) {}
     try { peer && peer.destroy(); } catch (e) {}
   }
@@ -910,6 +928,7 @@
     if (!net.role) return;
     const wasGuest = net.role === 'guest';
     netClose(); player2 = null; rebuildAll();
+    if (chasing) endChase(5); // nobody left to chase
     if (wasGuest || state === 'title') { state = 'title'; titleMode = 'main'; }
     flash('Your friend left the game', '#ff6b6b'); flashMsg.t = 4;
   }
@@ -972,7 +991,7 @@
     net.conn = conn;
     conn.on('open', () => {
       net.connected = true; clearTimeout(net.joinTimer);
-      if (net.role === 'host') { netSend({ t: 'start' }); resetRace(); }
+      if (net.role === 'host') { netSend({ t: 'start', hr: role }); resetRace(); announceRole(); }
       else net.status = 'Connected! Waiting for the host…';
     });
     conn.on('data', netOnData);
@@ -983,14 +1002,15 @@
   const myCarState = () => ({
     x: rnd1(player.x), y: rnd1(player.y), a: Math.round(player.a * 1000) / 1000, vx: rnd1(player.vx), vy: rnd1(player.vy), z: rnd1(player.z),
     f: player.fly ? 1 : 0, l: player.landing ? 1 : 0, b: Math.round((player.bank || 0) * 100) / 100, pi: Math.round((player.pitch || 0) * 100) / 100,
-    bo: player.boost > 0 ? 1 : 0, sr: player.siren ? 1 : 0, sp: rnd1(player.speed || 0), th: Math.round((player.throttle || 0) * 100) / 100, c: carIndex,
+    bo: player.boost > 0 ? 1 : 0, sr: player.siren ? 1 : 0, sp: rnd1(player.speed || 0), th: Math.round((player.throttle || 0) * 100) / 100, c: carIndex, r: role === 'speeder' ? 1 : 0,
   });
   function netApplyOther(m) {
     const o = player2; if (!o || !m) return;
     if (o.tx === undefined) { o.x = m.x; o.y = m.y; o.a = m.a; }
     o.tx = m.x; o.ty = m.y; o.ta = m.a; o.vx = m.vx; o.vy = m.vy; o.z = m.z;
     o.fly = !!m.f; o.landing = !!m.l; o.bank = m.b; o.pitch = m.pi; o.boost = m.bo ? 1 : 0; o.siren = !!m.sr; o.speed = m.sp; o.throttle = m.th;
-    if (m.c !== o.carIdx && VEHICLES[m.c]) { o.carIdx = m.c; o.spec = VEHICLES[m.c]; o.color = o.spec.color; o.rad = o.spec.wid * 0.6 + 2; }
+    const list = m.r ? RIVAL_RIDES : POLICE_RIDES, key = (m.r ? 's' : 'p') + m.c; // each side has its own garage
+    if (key !== o.carIdx && list[m.c]) { o.carIdx = key; o.spec = list[m.c]; o.color = o.spec.color; o.rad = o.spec.wid * 0.6 + 2; }
   }
   const glide = (c, dt) => {
     if (c.tx === undefined) return;
@@ -1001,11 +1021,18 @@
   };
   function netOnData(m) {
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'start' && net.role === 'guest') { titleMode = 'main'; resetRace(); }
+    if (m.t === 'start' && net.role === 'guest') {
+      titleMode = 'main';
+      net.restoreRole = role; // put your own role back when the game ends
+      const want = m.hr === 'speeder' ? 'police' : 'speeder'; // you get the role the host did not pick
+      if (want !== role) applyRole(want, false);
+      resetRace(); announceRole();
+    }
     else if (m.t === 'p' && net.role === 'host') netApplyOther(m);
     else if (m.t === 's' && net.role === 'guest') {
       netApplyOther(m.h);
-      timesCaught = m.n | 0;
+      timesCaught = m.n | 0; timesEscaped = m.e | 0; timesPulled = m.pu | 0;
+      chasing = !!m.ch; escapeMeter = m.em || 0; bustMeter = m.bm || 0;
       const list = [...cops, ...civs];
       for (let i = 0; i < list.length && i < m.o.length; i++) {
         const c = list[i], d = m.o[i];
@@ -1023,6 +1050,15 @@
     }
     else if (m.t === 'ev' && net.role === 'guest') {
       if (m.k === 'caught') { showBanner('🚔 SPEEDER CAUGHT!', 'Nice teamwork, officers!', '#06d6a0', 2.4); [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'square', 0.07), i * 80)); }
+      else if (m.k === 'chase') { if (role === 'speeder') showBanner('🚨 POLICE! 🚨', "Get away! Don't let them box you in.", '#ff4d6d', 2.2); else showBanner('🚨 CHASE! 🚨', 'Catch the speeder! Stay close and box them in.', '#2d7dff', 2.2); }
+      else if (m.k === 'pulled') {
+        if (role === 'speeder') { player.frozen = 3; player.vx = player.vy = 0; showBanner('PULLED OVER!', 'The officer is writing you a ticket…', '#ff4d6d', 4); beep(300, 0.5, 'sawtooth', 0.1, -150); }
+        else showBanner('🚔 SPEEDER CAUGHT!', 'Great police work!', '#06d6a0', 3);
+      }
+      else if (m.k === 'escaped') {
+        if (role === 'speeder') { player.boost = 3; showBanner('YOU ESCAPED!', 'Nitro boost! 🔥', '#06d6a0', 2.5); }
+        else showBanner('The speeder got away!', 'Chase them again!', '#ff6b6b', 2.5);
+      }
       else if (m.k === 'speeding') flash('🚨 A car is speeding! Find the red dot on the map', '#ff6b6b');
     }
   }
@@ -1034,7 +1070,7 @@
     const o = [];
     for (const c of cops) o.push([Math.round(c.x), Math.round(c.y), Math.round(c.a * 100) / 100, Math.round(c.vx), Math.round(c.vy), c.siren ? 1 : 0]);
     for (const c of civs) o.push([Math.round(c.x), Math.round(c.y), Math.round(c.a * 100) / 100, Math.round(c.vx), Math.round(c.vy), c.speeding ? 1 : 0]);
-    netSend({ t: 's', h: myCarState(), n: timesCaught, o });
+    netSend({ t: 's', h: myCarState(), n: timesCaught, e: timesEscaped, pu: timesPulled, ch: chasing ? 1 : 0, em: Math.round(escapeMeter * 100) / 100, bm: Math.round(bustMeter * 100) / 100, o });
   }
   function netGuestStep(dt) {
     if (player2) glide(player2, dt);
@@ -1166,12 +1202,13 @@
     copCooldown = Math.max(0, copCooldown - dt);
     if (racing) backupCd = Math.max(0, backupCd - dt);
     let nearest = Infinity;
-    if (racing && (chasing || cops.some(c => c.mode === 'backup'))) {
+    const tgt = chaseTgt(), hc = humanCop();
+    if (racing && chasing && tgt) {
       chaseFieldTimer -= dt;
-      if (chaseFieldTimer <= 0 || !chaseField) { chaseField = bfs(tc(player.x), tc(player.y)); chaseFieldTimer = 0.25; }
+      if (chaseFieldTimer <= 0 || !chaseField) { chaseField = bfs(tc(tgt.x), tc(tgt.y)); chaseFieldTimer = 0.25; }
     }
     for (const cop of cops) {
-      const d = player ? Math.hypot(cop.x - player.x, cop.y - player.y) : Infinity;
+      const d = tgt ? Math.hypot(cop.x - tgt.x, cop.y - tgt.y) : Infinity;
       cop.siren = cop.mode === 'chase' || cop.mode === 'backup';
       if (cop.mode === 'backup' && racing) { // called in on the map: drive to the player and escort them
         cop.backupT -= dt;
@@ -1194,15 +1231,15 @@
       }
       if (cop.mode === 'stop') { cop.stopT -= dt; if (cop.stopT <= 0) { cop.mode = 'patrol'; newWanderTarget(cop); } drive(cop, -1, 0, dt); continue; }
       // Spotting the player
-      if (CHASE_PLAYER && racing && cop.mode === 'patrol' && copCooldown <= 0 && !player.finished) {
-        const seeR = 330 * player.spec.stealth;
-        if (d < seeR && speedOf(player) > 250) startChase(cop);
+      if (tgt && racing && cop.mode === 'patrol' && copCooldown <= 0 && !tgt.finished) {
+        const seeR = 330 * tgt.spec.stealth;
+        if (d < seeR && speedOf(tgt) > 250) startChase(cop);
       }
-      if (cop.mode === 'chase' && racing) {
+      if (cop.mode === 'chase' && racing && tgt) {
         nearest = Math.min(nearest, d);
         let tx, ty;
-        if (d < 230) { tx = player.x + player.vx * 0.3; ty = player.y + player.vy * 0.3; }
-        else { const nt = chaseField && navTarget(cop, chaseField); tx = nt ? nt.x : player.x; ty = nt ? nt.y : player.y; }
+        if (d < 230) { tx = tgt.x + tgt.vx * 0.3; ty = tgt.y + tgt.vy * 0.3; }
+        else { const nt = chaseField && navTarget(cop, chaseField); tx = nt ? nt.x : tgt.x; ty = nt ? nt.y : tgt.y; }
         const k = aiControls(cop, tx, ty, dt);
         drive(cop, k.thr, k.steer, dt);
       } else {
@@ -1212,20 +1249,23 @@
         drive(cop, k.thr * 0.6, k.steer, dt);
       }
     }
-    if (!racing || !chasing) return;
+    // An online police player can start the chase too, just by getting close to a speeding speeder
+    if (tgt && hc && racing && !chasing && copCooldown <= 0 && Math.hypot(hc.x - tgt.x, hc.y - tgt.y) < 330 * tgt.spec.stealth && speedOf(tgt) > 250) startChase(null);
+    if (!racing || !chasing || !tgt) return;
+    if (hc) nearest = Math.min(nearest, Math.hypot(hc.x - tgt.x, hc.y - tgt.y)); // the human police car counts as boxing in too
 
     // Chase logic: get boxed in while slow = pulled over; get far away = escaped
     chaseTime += dt;
-    if (nearest < 85 && speedOf(player) < 90 && player.frozen <= 0 && player.z < 5) bustMeter += dt;
+    if (nearest < 85 && speedOf(tgt) < 90 && tgt.frozen <= 0 && tgt.z < 5) bustMeter += dt;
     else bustMeter = Math.max(0, bustMeter - dt * 1.0);
-    if (nearest > 550 || player.fly) escapeMeter += dt;
+    if (nearest > 550 || tgt.fly) escapeMeter += dt;
     else escapeMeter = Math.max(0, escapeMeter - dt * 1.5);
 
     if (bustMeter >= 2.5) pulledOver();
     else if (escapeMeter >= 3.5) escaped();
-    else if (chaseTime > 20 && !backupSent) { // only one backup car per chase
+    else if (chaseTime > 20 && !backupSent && !net.role) { // only one backup car per chase (not online: the city has to stay the same size on both devices)
       backupSent = true;
-      const c = spawnCop(player); c.mode = 'chase'; cops.push(c); all.push(c);
+      const c = spawnCop(tgt); c.mode = 'chase'; cops.push(c); all.push(c);
       chaseTime = 0; flash('🚨 Backup is on the way!', '#ff6b6b');
     }
     // Other cops nearby join in
@@ -1233,10 +1273,12 @@
   }
 
   function startChase(cop) {
-    cop.mode = 'chase';
+    if (cop) cop.mode = 'chase';
     if (!chasing) {
       chasing = true; chaseTime = 0; bustMeter = 0; escapeMeter = 0; backupSent = false;
-      showBanner('🚨 POLICE! 🚨', "Get away! Don't let them box you in.", '#ff4d6d', 2.2);
+      if (chaseTgt() === player) showBanner('🚨 POLICE! 🚨', "Get away! Don't let them box you in.", '#ff4d6d', 2.2);
+      else showBanner('🚨 CHASE! 🚨', 'Catch the speeder! Stay close and box them in.', '#2d7dff', 2.2);
+      netSend({ t: 'ev', k: 'chase' });
     }
   }
   function endChase(cooldown) {
@@ -1245,17 +1287,21 @@
   }
   function pulledOver() {
     timesPulled++;
-    player.frozen = 3; player.vx = player.vy = 0;
+    const t = chaseTgt() || player;
+    t.frozen = 3; t.vx = t.vy = 0;
     for (const cop of cops) if (cop.mode === 'chase') { cop.mode = 'stop'; cop.stopT = 3; }
     endChase(10);
-    showBanner('PULLED OVER!', 'The officer is writing you a ticket…', '#ff4d6d', 4);
+    if (t === player) showBanner('PULLED OVER!', 'The officer is writing you a ticket…', '#ff4d6d', 4);
+    else showBanner('🚔 SPEEDER CAUGHT!', 'Great police work!', '#06d6a0', 3);
+    netSend({ t: 'ev', k: 'pulled' });
     beep(300, 0.5, 'sawtooth', 0.1, -150);
   }
   function escaped() {
     timesEscaped++;
     endChase(8);
-    player.boost = 3;
-    showBanner('YOU ESCAPED!', 'Nitro boost! 🔥', '#06d6a0', 2.5);
+    if ((chaseTgt() || player) === player) { player.boost = 3; showBanner('YOU ESCAPED!', 'Nitro boost! 🔥', '#06d6a0', 2.5); }
+    else showBanner('The speeder got away!', 'Chase them again!', '#ff6b6b', 2.5);
+    netSend({ t: 'ev', k: 'escaped' });
     [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'square', 0.07), i * 80));
   }
   function finishRace() {
@@ -1282,7 +1328,8 @@
         b.vx += imp * ma * nx; b.vy += imp * ma * ny;
         if ((a.isPlayer || b.isPlayer) && -rv > 120) { beep(150, 0.12, 'square', 0.08); smoke((a.x + b.x) / 2, (a.y + b.y) / 2, 5); }
         // Bumping a cop gets their attention!
-        if (CHASE_PLAYER && state === 'race' && copCooldown <= 0 && ((a.isPlayer && b.isCop) || (b.isPlayer && a.isCop))) {
+        const tg = chaseTgt();
+        if (tg && gameLive() && copCooldown <= 0 && ((a === tg && b.isCop) || (b === tg && a.isCop))) {
           const cop = a.isCop ? a : b;
           if (cop.mode === 'patrol') startChase(cop);
         }
@@ -1704,14 +1751,15 @@
     panel(x, y, w, h);
     text('👥 2 PLAYER ONLINE', W / 2, y + 38, Math.min(30, w / 12), '#ffd166');
     if (titleMode === 'online') {
-      text('The computer makes a code. Your friend types it.', W / 2, y + 78, 16, '#e6edf3', 'center', 600);
-      text('Online games are police only. Change vehicles from the pause menu.', W / 2, y + 100, 13, '#c9d1d9', 'center', 600);
+      text('If you host, your friend gets the other role.', W / 2, y + 78, 16, '#e6edf3', 'center', 600);
+      text(`One is the police, one is the speeder. You are ${role === 'police' ? '🚔 POLICE' : '🏎️ SPEEDER'}.`, W / 2, y + 100, 13, '#c9d1d9', 'center', 600);
       button(x + 30, y + 130, w - 60, 56, 'HOST A GAME', netHost);
       button(x + 30, y + 198, w - 60, 56, 'JOIN A GAME', netJoin, '#ffffff');
       button(x + 30, y + 276, w - 60, 54, 'BACK', () => { titleMode = 'main'; }, '#8a8f98');
     } else { // lobby
       text(net.role === 'host' ? 'Tell your friend this code:' : 'Joining with code:', W / 2, y + 84, 16, '#e6edf3', 'center', 600);
       text(net.code || '······', W / 2, y + 150, Math.min(54, (w - 40) / Math.max(4, net.code.length) * 1.5), '#06d6a0', 'center', 800);
+      text(net.role === 'host' ? `You will be the ${role === 'police' ? '🚔 POLICE' : '🏎️ SPEEDER'}. Your friend gets the other one.` : 'You get the role the host did not pick.', W / 2, y + 190, 13, '#c9d1d9', 'center', 600);
       text(net.status, W / 2, y + 214, 16, '#e6edf3', 'center', 600);
       button(x + 30, y + 256, w - 60, 54, 'CANCEL', () => { netClose(); titleMode = 'main'; }, '#ff8fa3');
     }
@@ -1731,7 +1779,7 @@
       ['🚨', 'Siren', 'S', 'Turn your siren and flashing lights on and off. Tap it again to stop it.'],
       ['📻', 'Backup', 'R', 'The map opens. Tap up to 3 police cars, then press SEND. They come and drive with you.'],
       ['🔴', 'Red dots', '', 'A flashing red dot on the map is a speeding car. Stay right next to it to catch it.'],
-      ['👥', '2 Player', '', 'One player hosts and shares the code. The other player joins by typing it.'],
+      ['👥', '2 Player', '', 'One player is the police and the other is the speeder. The host shares a code and the other player types it to join.'],
     ] },
     { title: 'BOOST AND FLYING', cards: [
       ['🚀', 'Rocket', 'B', 'Blast off with a burst of speed. Then it recharges.'],
@@ -1789,7 +1837,7 @@
     button(cx + 2 * (bw + 10), by, bw, 56, 'NEXT ▶', () => { helpPage = (helpPage + 1) % HELP_PAGES.length; }, '#ffd166');
   }
 
-  function goOnline() { setRole('police'); titleMode = 'online'; } // online games are police only
+  function goOnline() { titleMode = 'online'; }
 
   function drawTitle(now) {
     if (titleMode === 'help') { drawHelp(now); return; }
@@ -1887,7 +1935,7 @@
     ctx.fillStyle = 'rgba(10,14,22,0.55)'; ctx.fillRect(0, 0, W, 52);
     text('🏁 ' + fmtTime(raceTime), 16, 27, small ? 18 : 22, '#ffffff', 'left', 700);
     text(`🪙 ${coinsFound.size}/${coins.length}`, small ? 112 : 140, 27, small ? 16 : 20, '#ffd166', 'left', 800);
-    text(role === 'police' ? `🚔 Speeders caught: ${timesCaught}` : `Escaped: ${timesEscaped}   Pulled over: ${timesPulled}`, W / 2 + (small ? 30 : 40), 27, small ? 13 : 17, '#ffd166', 'center', 700);
+    text(role === 'police' ? (net.role ? `🚔 Caught: ${timesPulled}   Got away: ${timesEscaped}` : `🚔 Speeders caught: ${timesCaught}`) : `Escaped: ${timesEscaped}   Pulled over: ${timesPulled}`, W / 2 + (small ? 30 : 40), 27, small ? 13 : 17, '#ffd166', 'center', 700);
     // pause + mute buttons
     buttons.push({ x: W - 56, y: 6, w: 46, h: 40, action: togglePause });
     ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(W - 56, 6, 46, 40, 10); ctx.fill();
@@ -1965,7 +2013,7 @@
     }
 
     // police chase meters
-    if (chasing) {
+    if (chasing && role === 'speeder') {
       const bw = Math.min(300, W * 0.6), bx = (W - bw) / 2, by = 62;
       const on = Math.floor(now * 6) % 2;
       ctx.fillStyle = on ? 'rgba(255,45,85,0.85)' : 'rgba(45,125,255,0.85)'; roundRect(bx, by, bw, 30, 10); ctx.fill();
