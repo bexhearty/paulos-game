@@ -7,6 +7,8 @@ Drive anywhere you like around a cartoon San Francisco. On the home screen, pick
 
 Your choice is remembered. 2 player online is police only.
 
+Tap **❓ HOW TO PLAY** on the home screen for a guide to what every button does.
+
 **2 player online (co-op):** tap 👥 2 PLAYER ONLINE. One player taps HOST A GAME and the computer makes up a 6-letter code. The other player taps JOIN A GAME and types that code. Only a device that types the right code can join. You share the same city, see each other on the map (cyan dot) and work together: either of you can catch speeders (one shared count) and call backup. You can change vehicles any time from the pause menu, even in an online game. The host's device runs the cops and traffic, so the host should keep the game open. The code is scrambled before it's used, so it's never sent anywhere as typed. Online play loads [PeerJS](https://peerjs.com) (only when you tap 2 PLAYER) and uses its free public server to connect the two devices. It may not work on every network.
 
 **Speeders:** two cars race around the city and show up as flashing **red dots** on the map while they're speeding (they slow down for a few seconds now and then). Catch one by staying right next to it for a moment. It pulls over and you score a catch.

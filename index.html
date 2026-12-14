@@ -1706,9 +1706,74 @@
   }
 
   // Home screen: no big box. A logo up top, the vehicle floating in a spotlight, a small stats card, and big buttons below.
+  // ---------- How to play: which button does what ----------
+  const HELP_ROWS = [
+    ['🕹️ DRIVE', 'Joystick (bottom-left) on a tablet, or arrow keys / WASD. Up = gas, down = brake and reverse, left and right = steer.'],
+    ['⤴ JUMP  ·  Space', 'Hop over cars and traffic. In the jet and chopper this button takes off and lands.'],
+    ['📷 CAMERA  ·  C', 'Change the view: 3D chase, 3D sky, driver seat, top-down map or city map.'],
+    ['⏸ PAUSE  ·  P', 'Pause the game. From here you can change vehicle (press G), resume, or quit to the menu.'],
+    ['🔊 SOUND  ·  M', 'Turn the sound on and off.'],
+    ['📻 BACKUP  ·  R   (police)', 'The map opens. Tap up to 3 police cars, then SEND. They race to you and escort you for 40 seconds.'],
+    ['🔴 RED DOTS  (police)', 'On the map, a flashing red dot is a speeding car. Stay right next to it for a moment to catch it.'],
+    ['🚀 ROCKET  ·  B', 'Rocket vehicles only. Blast off with a burst of speed, then it recharges for a few seconds.'],
+    ['🚁 CHOPPER', 'TAKE OFF (or Space) lifts straight up. Up and down move forward and back, left and right turn. Hold ▲ ▼ (E and Q) to climb and drop. LAND comes down gently.'],
+    ['✈️ JET', 'Get up to speed, then TAKE OFF. Up and down set the throttle, left and right bank to turn, ▲ ▼ (E and Q) pitch the nose. Go too slow and you stall!'],
+    ['🏎️ SPEEDER MODE', 'Cops chase you if they spot you speeding. Get far away to escape and win a nitro boost. Do not stop near them or you get pulled over!'],
+    ['👥 2 PLAYER ONLINE', 'One player hosts and reads out the code. The other joins by typing it. You work together as police.'],
+  ];
+  function wrapLines(str, maxW, size, weight) {
+    ctx.font = `${weight} ${size}px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif`;
+    const out = []; let line = '';
+    for (const word of str.split(' ')) {
+      const t = line ? line + ' ' + word : word;
+      if (line && ctx.measureText(t).width > maxW) { out.push(line); line = word; } else line = t;
+    }
+    if (line) out.push(line);
+    return out;
+  }
+  function drawHelp(now) {
+    ctx.fillStyle = 'rgba(10,14,22,0.55)'; ctx.fillRect(0, 0, W, H);
+    const w = Math.min(820, W - 20), h = H - 20, x = (W - w) / 2, y = 10;
+    panel(x, y, w, h);
+    text('HOW TO PLAY', W / 2, y + 30, 28, '#ffd166');
+    const cols = w >= 620 ? 2 : 1, gap = 22, colW = (w - 40 - gap * (cols - 1)) / cols;
+    const top = y + 62, avail = h - 62 - 74;
+    let fs = 15, layout;
+    for (; fs >= 9; fs--) {
+      const rows = HELP_ROWS.map(([label, desc]) => {
+        const lines = wrapLines(desc, colW, fs, 600);
+        return { label, lines, h: fs + 8 + lines.length * (fs + 4) + 10 };
+      });
+      const colsH = Array(cols).fill(0), place = [];
+      let c = 0, fits = true;
+      for (const r of rows) {
+        if (colsH[c] + r.h > avail && c < cols - 1) c++;
+        if (colsH[c] + r.h > avail) { fits = false; break; }
+        place.push([c, colsH[c], r]); colsH[c] += r.h;
+      }
+      if (fits) { layout = place; break; }
+    }
+    if (!layout) { // tiny screen: squeeze the last size in anyway
+      const colsH = Array(cols).fill(0); layout = []; let c = 0;
+      for (const [label, desc] of HELP_ROWS) {
+        const lines = wrapLines(desc, colW, 9, 600), rh = 9 + 8 + lines.length * 13 + 10;
+        if (colsH[c] + rh > avail && c < cols - 1) c++;
+        layout.push([c, colsH[c], { label, lines, h: rh }]); colsH[c] += rh;
+      }
+      fs = 9;
+    }
+    for (const [c, oy, r] of layout) {
+      const rx = x + 20 + c * (colW + gap), ry = top + oy;
+      text(r.label, rx, ry + fs / 2 + 2, fs + 2, '#ffd166', 'left', 800);
+      r.lines.forEach((ln, i) => text(ln, rx, ry + fs + 8 + (i + 0.5) * (fs + 4), fs, '#e6edf3', 'left', 600));
+    }
+    button(x + 30, y + h - 62, w - 60, 48, 'BACK', () => { titleMode = 'main'; }, '#8a8f98');
+  }
+
   function goOnline() { setRole('police'); titleMode = 'online'; } // online games are police only
 
   function drawTitle(now) {
+    if (titleMode === 'help') { drawHelp(now); return; }
     if (titleMode !== 'main') { drawOnlinePanels(now); return; }
     const wide = W >= 700, small = H < 560;
     // soft shading so the words stand out from the city behind
@@ -1739,6 +1804,11 @@
       }
     }
 
+    // how-to-play button (top right)
+    buttons.push({ x: W - 150, y: 14, w: 136, h: 34, action: () => { titleMode = 'help'; } });
+    ctx.fillStyle = 'rgba(16,22,32,0.7)'; roundRect(W - 150, 14, 136, 34, 17); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(W - 150, 14, 136, 34, 17); ctx.stroke();
+    text('❓ HOW TO PLAY', W - 82, 31, 13, '#ffffff', 'center', 800);
     // coins chip
     const chip = `🪙 ${coinsFound.size} / ${coins.length}`;
     ctx.fillStyle = 'rgba(16,22,32,0.7)'; roundRect(14, 14, coinsFound.size ? 150 : 92, 34, 17); ctx.fill();
