@@ -1836,7 +1836,7 @@
     // stats card (its own small card, beside the vehicle on wide screens)
     const bars = statBars(v), cw = 230, ch = 30 + bars.length * 24;
     const cx0 = wide ? W - cw - 24 : (W - cw) / 2, cy0 = wide ? cy - ch / 2 : ny + 76;
-    if (wide || cy0 + ch < H - 235) {
+    if (wide || cy0 + ch < H - 150) {
       ctx.fillStyle = 'rgba(16,22,32,0.78)'; roundRect(cx0, cy0, cw, ch, 16); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 2; roundRect(cx0, cy0, cw, ch, 16); ctx.stroke();
       bars.forEach(([label, val], i) => {
@@ -1847,21 +1847,17 @@
       });
     }
 
-    // buttons: START and ONLINE, then a big HOW TO PLAY in the middle underneath
-    const helpBtn = (by, bw, bh) => button((W - bw) / 2, by, bw, bh, '❓ HOW TO PLAY', () => { titleMode = 'help'; }, '#ffffff');
-    if (wide) {
-      const bw = 290, by = H - 168;
-      button(W / 2 - bw - 10, by, bw, 62, 'START DRIVING', resetRace);
-      button(W / 2 + 10, by, bw, 62, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
-      helpBtn(H - 92, 2 * bw + 20, 58);
-    } else {
-      const bw = Math.min(W - 40, 380);
-      button((W - bw) / 2, H - 208, bw, 56, 'START DRIVING', resetRace);
-      button((W - bw) / 2, H - 146, bw, 52, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
-      helpBtn(H - 86, bw, 58);
-    }
+    // tap the vehicle to start driving (Enter or Space works too)
+    buttons.push({ x: W / 2 - 75, y: cy - 38 * sc, w: 150, h: 76 * sc, action: () => { beep(660, 0.05, 'square', 0.05); resetRace(); } });
+    const pulse = 0.65 + 0.35 * Math.sin(now * 4);
+    ctx.globalAlpha = pulse; text(isTouch ? '👆 TAP YOUR VEHICLE TO START' : '👆 CLICK YOUR VEHICLE (or press Enter) TO START', W / 2, ny + 86, Math.min(16, W / 24), '#ffd166', 'center', 800); ctx.globalAlpha = 1;
+
+    // 2 PLAYER ONLINE and HOW TO PLAY: bottom right corner
+    const bw = Math.min(230, W * 0.55);
+    button(W - bw - 18, H - 128, bw, 52, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
+    button(W - bw - 18, H - 68, bw, 52, '❓ HOW TO PLAY', () => { titleMode = 'help'; }, '#ffffff');
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
-    text(help, W / 2, H - 16, 13, '#e6edf3', 'center', 600);
+    text(help, 16, H - 20, 13, '#e6edf3', 'left', 600);
   }
 
   function drawGarage(now) {
