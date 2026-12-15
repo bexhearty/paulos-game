@@ -952,7 +952,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-15m'; // both devices must run the same version to play together
+  const BUILD = '2026-12-15n'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -2393,7 +2393,7 @@
       const h = bldHeight(c, r);
       const x = c * T + inL, z = r * T + inT, w = T - inL - inR, d = T - inT - inB2;
       const color = victorian ? VICTORIAN[(c * 3 + r) % VICTORIAN.length] : PASTELS[(hash(c, r) * PASTELS.length) | 0];
-      blds.push({ x: x + w / 2, z: z + d / 2, w, d, h, color, base: groundH(x + w / 2, z + d / 2) - 8 });
+      blds.push({ c, r, x: x + w / 2, z: z + d / 2, w, d, h, color, base: groundH(x + w / 2, z + d / 2) - 8 });
     }
     // Window texture: 4 floors x 4 windows, some lit, repeated up each building
     const wc = document.createElement('canvas'); wc.width = wc.height = 128;
@@ -2413,6 +2413,7 @@
     const m4 = new THREE.Matrix4(), col = new THREE.Color();
     const buckets = new Map(); // group buildings by height so windows are the same size on every floor
     for (const b of blds) { const hb = Math.max(40, Math.round(b.h / 20) * 20); (buckets.get(hb) || buckets.set(hb, []).get(hb)).push(b); }
+    const bmap = new Map(); // tile -> its building, so the ones in the way of the camera can be hidden
     for (const [hb, list] of buckets) {
       const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
       const uv = geo.attributes.uv;
@@ -2421,7 +2422,7 @@
         else uv.setXY(i, uv.getX(i) * 2.6, uv.getY(i) * hb / 88);
       }
       const im = new THREE.InstancedMesh(geo, bmat, list.length);
-      list.forEach((b, i) => { m4.makeScale(b.w, hb, b.d); m4.setPosition(b.x, b.base, b.z); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(b.color)); });
+      list.forEach((b, i) => { m4.makeScale(b.w, hb, b.d); m4.setPosition(b.x, b.base, b.z); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(b.color)); bmap.set(b.c + ',' + b.r, { im, i, b, hb }); });
       im.castShadow = true; im.receiveShadow = true;
       scene.add(im);
     }
@@ -2526,7 +2527,7 @@
       }
     }
 
-    three = { THREE, renderer, scene, camera, glc, sun, sky, coinMeshes, meshes: new Map(), camPos: null, look: new THREE.Vector3() };
+    three = { bmap, hiddenB: new Set(), THREE, renderer, scene, camera, glc, sun, sky, coinMeshes, meshes: new Map(), camPos: null, look: new THREE.Vector3() };
     resize3D();
   }
   function resize3D() {
@@ -2698,15 +2699,28 @@
     } else if (v.cam === 'chase') { want = new THREE.Vector3(p.x - fx * 135, gh + 58, p.y - fy * 135); look = new THREE.Vector3(p.x + fx * 80, gh + 22, p.y + fy * 80); }
     else if (v.cam === 'cockpit') { want = new THREE.Vector3(p.x + fx * 4, gh + 26, p.y + fy * 4); look = new THREE.Vector3(p.x + fx * 220, gh + 18, p.y + fy * 220); }
     else { want = new THREE.Vector3(p.x, gh + 950, p.y + 260); look = new THREE.Vector3(p.x, gh, p.y); }
-    if (v.cam === 'chase') { // keep buildings (and the mountain) from getting in the way: pull the camera in, and up, until the car is in view
-      const o = new THREE.Vector3(p.x, gh + 28, p.y), dir = want.clone().sub(o);
-      const blocked = (x, y, z) => { const c = tc(x), r = tc(y); if (!inB(c, r)) return false; const t = map[r * COLS + c]; return ((t === BLD || t === HOUSE) && z < bldHeight(c, r) + 6) || (t === HILL && z < tamH(x, y) + 6); };
-      let free = 1;
-      for (let i = 1; i <= 20; i++) { const t = i / 20; if (blocked(o.x + dir.x * t, o.z + dir.z * t, o.y + dir.y * t)) { free = Math.max(0.1, (i - 1) / 20 - 0.03); break; } }
-      if (free < 1) { want.copy(o).addScaledVector(dir, free); want.y += (1 - free) * 40; }
+    // The chase camera always stays the same distance away. Buildings that would block the view are hidden instead.
+    {
+      const need = new Set();
+      if (v.cam === 'chase') {
+        const ox = p.x, oy = gh + 28, oz = p.y, dx = want.x - ox, dy = want.y - oy, dz = want.z - oz;
+        for (let i = 1; i <= 24; i++) {
+          const t = i / 24, x = ox + dx * t, y = oy + dy * t, z = oz + dz * t, c = tc(x), r = tc(z);
+          for (const [cc, rr] of [[c, r], [c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]]) {
+            if (!inB(cc, rr) || map[rr * COLS + cc] !== BLD) continue;
+            if (cc === c && rr === r ? y < bldHeight(cc, rr) + 8 : (t > 0.55 && y < bldHeight(cc, rr) * 0.7)) need.add(cc + ',' + rr);
+          }
+        }
+      }
+      const mm = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0), touched = new Set();
+      for (const key of need) if (!three.hiddenB.has(key)) { const e = three.bmap.get(key); if (e) { e.im.setMatrixAt(e.i, zero); touched.add(e.im); three.hiddenB.add(key); } }
+      for (const key of [...three.hiddenB]) if (!need.has(key)) {
+        const e = three.bmap.get(key); three.hiddenB.delete(key);
+        if (e) { mm.makeScale(e.b.w, e.hb, e.b.d); mm.setPosition(e.b.x, e.b.base, e.b.z); e.im.setMatrixAt(e.i, mm); touched.add(e.im); }
+      }
+      for (const im of touched) im.instanceMatrix.needsUpdate = true;
     }
     if (!three.camPos || three.lastCam !== v.cam) { three.camPos = want.clone(); three.look.copy(look); }
-    else if (v.cam === 'chase') { const cp = three.camPos, c = tc(cp.x), r = tc(cp.z); if (inB(c, r) && (map[r * COLS + c] === BLD || map[r * COLS + c] === HOUSE) && cp.y < bldHeight(c, r) + 6) cp.copy(want); } // never let the smoothed camera sit inside a building
     const k = v.cam === 'cockpit' ? 0.5 : 0.15;
     three.camPos.lerp(want, k); three.look.lerp(look, v.cam === 'cockpit' ? 0.5 : 0.3);
     three.lastCam = v.cam;
