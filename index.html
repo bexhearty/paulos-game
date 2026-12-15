@@ -520,7 +520,7 @@
       newWanderTarget(c);
       civs.push(c);
     }
-    cops = []; backupPick = []; backupCd = 0;
+    cops = []; backupPairs = []; backupSel = null; backupCd = 0;
     for (let i = 0; i < 4; i++) cops.push(spawnCop());
   }
 
@@ -762,7 +762,7 @@
 
   // ---------- Request backup: the game pauses and you tap up to 3 police cars on the map ----------
   const BACKUP_MAX = 3, BACKUP_TIME = 40, BACKUP_RECHARGE = 15;
-  let backupPick = [], backupCd = 0;
+  let backupPairs = [], backupSel = null, backupCd = 0; // pairs of { cop, tgt }: this police car goes after that speeder
   let sirenOn = false; // police mode: your own siren (S key or the 🚨 button)
   function toggleSiren() {
     if (state !== 'race' || role !== 'police') return;
@@ -770,29 +770,38 @@
     beep(sirenOn ? 880 : 440, 0.1, 'square', 0.06);
     flash(sirenOn ? '🚨 Siren ON' : 'Siren off', sirenOn ? '#ff6b86' : '#c9d1d9');
   }
-  const backupOK = cop => cop.mode !== 'chase' && cop.mode !== 'stop';
+  const backupOK = cop => cop.mode !== 'chase' && cop.mode !== 'stop'; // a car already chasing someone can't be sent
+  // The speeders you can send a car after: the computer-driven speeders, or your online friend if they are the speeder
+  const backupTargets = () => [...civs.filter(c => c.isSpeeder), ...(net.role && role === 'police' && player2 ? [player2] : [])];
   function openBackup() {
     if (state !== 'race' || role !== 'police') return;
     if (backupCd > 0) { flash('Radio recharging… ' + Math.ceil(backupCd) + 's', '#ffd166'); return; }
-    backupPick = []; state = 'backup'; keys.clear(); releasePad();
+    backupPairs = []; backupSel = null; state = 'backup'; keys.clear(); releasePad();
   }
-  function toggleBackupPick(cop) {
-    const i = backupPick.indexOf(cop);
-    if (i >= 0) backupPick.splice(i, 1);
-    else if (backupPick.length < BACKUP_MAX) backupPick.push(cop);
-    else { flash('That is the most you can call: ' + BACKUP_MAX + ' cars', '#ffd166'); return; }
-    beep(520 + backupPick.length * 90, 0.06, 'square', 0.06);
+  function pickBackupCop(cop) { // step 1: tap a police car
+    const i = backupPairs.findIndex(p => p.cop === cop);
+    if (i >= 0) backupPairs.splice(i, 1); // tapping a car that already has a target un-picks it
+    else if (backupSel === cop) { backupSel = null; return; }
+    else if (backupPairs.length >= BACKUP_MAX) { flash('That is the most you can send: ' + BACKUP_MAX + ' cars', '#ffd166'); return; }
+    backupSel = i >= 0 ? null : cop;
+    beep(520, 0.06, 'square', 0.06);
   }
+  function pickBackupTarget(tg) { // step 2: tap the speeder
+    if (!backupSel) { flash('Tap a police car first', '#ffd166'); return; }
+    backupPairs.push({ cop: backupSel, tgt: tg }); backupSel = null;
+    beep(520 + backupPairs.length * 90, 0.06, 'square', 0.06);
+  }
+  function assignTarget(cop, tg) { cop.mode = 'target'; cop.targetCar = tg; cop.backupT = BACKUP_TIME; }
   function sendBackup() {
     if (state !== 'backup') return;
     state = 'race';
-    if (!backupPick.length) return;
-    if (net.role === 'guest') netSend({ t: 'bk', ids: backupPick.map(c => cops.indexOf(c)).filter(i => i >= 0) }); // the host's city does the driving
-    else backupPick.forEach((cop, i) => { cop.mode = 'backup'; cop.slot = i; cop.backupT = BACKUP_TIME; cop.escort = player; });
+    if (!backupPairs.length) return;
+    if (net.role === 'guest') netSend({ t: 'bk', pairs: backupPairs.map(p => [cops.indexOf(p.cop), p.tgt === player2 ? 'x' : civs.indexOf(p.tgt)]) }); // the host's city does the driving
+    else backupPairs.forEach(p => assignTarget(p.cop, p.tgt));
     backupCd = BACKUP_RECHARGE;
-    showBanner('📻 Backup on the way!', backupPick.length + (backupPick.length === 1 ? ' police car is' : ' police cars are') + ' coming to you', '#2d7dff', 2.4);
+    showBanner('📻 Backup on the way!', backupPairs.length + (backupPairs.length === 1 ? ' police car is' : ' police cars are') + ' going after the speeder', '#2d7dff', 2.4);
     [660, 880].forEach((f, i) => setTimeout(() => beep(f, 0.1, 'square', 0.06), i * 110));
-    backupPick = [];
+    backupPairs = []; backupSel = null;
   }
   let flashMsg = null;
   function flash(text, color) { flashMsg = { text, color, t: 2 }; }
@@ -911,7 +920,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-15e'; // both devices must run the same version to play together
+  const BUILD = '2026-12-15f'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -1104,11 +1113,10 @@
         if (c.isCop) c.siren = !!d[5]; else if (c.isSpeeder) c.speeding = !!d[5];
       }
     }
-    else if (m.t === 'bk' && net.role === 'host' && Array.isArray(m.ids)) {
-      let n = 0;
-      for (const id of m.ids.slice(0, BACKUP_MAX)) {
-        const cop = cops[id];
-        if (cop && backupOK(cop)) { cop.mode = 'backup'; cop.slot = n++; cop.backupT = BACKUP_TIME; cop.escort = player2; }
+    else if (m.t === 'bk' && net.role === 'host' && Array.isArray(m.pairs)) {
+      for (const [ci, tid] of m.pairs.slice(0, BACKUP_MAX)) {
+        const cop = cops[ci], tg = tid === 'x' ? player : civs[tid]; // 'x' = the host's own car
+        if (cop && tg && backupOK(cop) && (tid === 'x' ? role === 'speeder' : tg.isSpeeder)) assignTarget(cop, tg);
       }
     }
     else if (m.t === 'ev' && net.role === 'guest') {
@@ -1236,14 +1244,16 @@
       if (c.speeding && gameLive()) { flash('🚨 A car is speeding! Find the red dot on the map', '#ff6b6b'); netSend({ t: 'ev', k: 'speeding' }); }
     }
     c.mul = c.speeding ? 1 : 0.4;
+    if (cops.some(cp => cp.mode === 'target' && cp.targetCar === c)) c.mul = Math.min(c.mul, 0.7); // a backup car is on them: they can't get away as fast
     const nt = navTarget(c, c.field);
     if (!nt || nt.dist <= 0) { newWanderTarget(c); drive(c, 0, 0, dt); return; }
     const k = aiControls(c, nt.x, nt.y, dt, c.speeding ? 1 : 0.6);
     drive(c, k.thr, k.steer, dt);
     // Catch it: stay right next to a speeding car for a moment
-    let close = false;
+    let close = false, copNear = false;
     for (const p of [player, player2]) if (p && p.z < 80 && Math.hypot(c.x - p.x, c.y - p.y) < 95) close = true;
-    if (gameLive() && c.speeding && close) c.catchT += dt;
+    for (const cp of cops) if (cp.mode === 'target' && cp.targetCar === c && Math.hypot(c.x - cp.x, c.y - cp.y) < 95) { close = true; copNear = true; }
+    if (gameLive() && (c.speeding || copNear) && close) c.catchT += dt;
     else c.catchT = Math.max(0, c.catchT - dt);
     if (c.catchT >= 1.5) {
       c.catchT = 0; c.stopT = 4; c.speeding = false; c.speedT = rand(8, 12); timesCaught++;
@@ -1272,23 +1282,20 @@
     }
     for (const cop of cops) {
       const d = tgt ? Math.hypot(cop.x - tgt.x, cop.y - tgt.y) : Infinity;
-      cop.siren = cop.mode === 'chase' || cop.mode === 'backup';
-      if (cop.mode === 'backup' && racing) { // called in on the map: drive to the player and escort them
+      cop.siren = cop.mode === 'chase' || cop.mode === 'target';
+      if (cop.mode === 'target' && racing) { // sent from the backup map: chase the car you tapped
         cop.backupT -= dt;
-        if (cop.backupT <= 0) { cop.mode = 'patrol'; cop.siren = false; newWanderTarget(cop); drive(cop, 0, 0, dt); continue; }
-        const tg = cop.escort || player;
-        const off = [[-80, -48], [-80, 48], [-150, 0]][cop.slot % 3];
-        const ca = Math.cos(tg.a), sa = Math.sin(tg.a);
-        const gx = tg.x + ca * off[0] - sa * off[1], gy = tg.y + sa * off[0] + ca * off[1];
-        const gd = Math.hypot(gx - cop.x, gy - cop.y);
-        let tx = gx, ty = gy;
-        if (Math.hypot(tg.x - cop.x, tg.y - cop.y) > 260) {
+        const tg = cop.targetCar;
+        if (cop.backupT <= 0 || !tg || tg.stopT > 0) { cop.mode = 'patrol'; cop.targetCar = null; cop.siren = false; newWanderTarget(cop); drive(cop, 0, 0, dt); continue; }
+        const dd = Math.hypot(tg.x - cop.x, tg.y - cop.y);
+        if (tg === tgt) { nearest = Math.min(nearest, dd); if (!chasing) startChase(null); }
+        let tx = tg.x + (tg.vx || 0) * 0.3, ty = tg.y + (tg.vy || 0) * 0.3;
+        if (dd > 230) {
           tg._ft = (tg._ft || 0) - dt;
           if (tg._ft <= 0 || !tg._f) { tg._f = bfs(tc(tg.x), tc(tg.y)); tg._ft = 0.3; }
           const nt = navTarget(cop, tg._f); if (nt) { tx = nt.x; ty = nt.y; }
         }
         const k = aiControls(cop, tx, ty, dt);
-        if (gd < 140 && speedOf(cop) > speedOf(tg) + 30) k.thr = Math.min(k.thr, 0);
         drive(cop, k.thr, k.steer, dt);
         continue;
       }
@@ -1321,7 +1328,8 @@
     chaseTime += dt;
     if (nearest < 85 && speedOf(tgt) < 90 && tgt.frozen <= 0 && tgt.z < 5) bustMeter += dt;
     else bustMeter = Math.max(0, bustMeter - dt * 1.0);
-    if (nearest > 550 || tgt.fly) escapeMeter += dt;
+    const targeted = cops.some(c => c.mode === 'target' && c.targetCar === tgt); // a backup car is on them: escaping takes much longer
+    if (nearest > 550 || tgt.fly) escapeMeter += dt * (targeted ? 0.35 : 1);
     else escapeMeter = Math.max(0, escapeMeter - dt * 1.5);
 
     if (bustMeter >= 2.5) pulledOver();
@@ -1346,13 +1354,13 @@
   }
   function endChase(cooldown) {
     chasing = false; bustMeter = 0; escapeMeter = 0; copCooldown = cooldown;
-    for (const cop of cops) { if (cop.mode !== 'stop' && cop.mode !== 'backup') { cop.mode = 'patrol'; newWanderTarget(cop); } }
+    for (const cop of cops) { if (cop.mode !== 'stop' && cop.mode !== 'target') { cop.mode = 'patrol'; newWanderTarget(cop); } }
   }
   function pulledOver() {
     timesPulled++;
     const t = chaseTgt() || player;
     t.frozen = 3; t.vx = t.vy = 0;
-    for (const cop of cops) if (cop.mode === 'chase') { cop.mode = 'stop'; cop.stopT = 3; }
+    for (const cop of cops) if (cop.mode === 'chase' || (cop.mode === 'target' && cop.targetCar === t)) { cop.mode = 'stop'; cop.stopT = 3; cop.targetCar = null; }
     endChase(10);
     if (t === player) showBanner('PULLED OVER!', 'The officer is writing you a ticket…', '#ff4d6d', 4);
     else showBanner('🚔 SPEEDER CAUGHT!', 'Great police work!', '#06d6a0', 3);
@@ -1840,7 +1848,7 @@
     ] },
     { title: 'POLICE', cards: [
       ['🚨', 'Siren', 'S', 'Turn your siren and flashing lights on and off. Tap it again to stop it.'],
-      ['📻', 'Backup', 'R', 'The map opens. Tap up to 3 police cars, then press SEND. They come and drive with you.'],
+      ['📻', 'Backup', 'R', 'The map opens. Tap a police car, then tap the speeder you want it to chase. Send up to 3 cars. A speeder with a car on them takes longer to escape.'],
       ['🔴', 'Red dots', '', 'A flashing red dot on the map is a speeding car. Stay right next to it to catch it.'],
       ['👥', '2 Player', '', 'One player is the police and the other is the speeder. The host shares a code and the other player types it to join.'],
     ] },
@@ -2157,36 +2165,51 @@
 
   function drawBackup(now) {
     ctx.fillStyle = 'rgba(10,14,22,0.8)'; ctx.fillRect(0, 0, W, H);
-    const small = W < 600;
-    text('📻 REQUEST BACKUP', W / 2, 30, small ? 22 : 28, '#ffd166');
-    text(`Tap up to ${BACKUP_MAX} police cars on the map   (${backupPick.length}/${BACKUP_MAX} picked)`, W / 2, 60, small ? 13 : 16, '#e6edf3', 'center', 700);
-    const top = 80, availH = H - top - 96;
+    const small = W < 600, targets = backupTargets();
+    text('📻 SEND BACKUP', W / 2, 28, small ? 22 : 28, '#ffd166');
+    text(backupSel ? '2️⃣  Now tap the speeder to chase (red or orange)' : (backupPairs.length >= BACKUP_MAX ? 'Ready! Press SEND' : '1️⃣  Tap a police car to send'), W / 2, 58, small ? 14 : 17, backupSel ? '#ff9a9a' : '#e6edf3', 'center', 800);
+    text(`${backupPairs.length} of ${BACKUP_MAX} cars sent. A speeder with a car on them takes longer to escape.`, W / 2, 80, small ? 11 : 13, '#c9d1d9', 'center', 600);
+    const top = 96, availH = H - top - 90;
     const s = Math.min(W - 24, availH * COLS / ROWS), sh = s * ROWS / COLS;
     const x = (W - s) / 2, y = top + (availH - sh) / 2, k = s / (COLS * T);
+    const at = car => [x + car.x * k, y + car.y * k];
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; roundRect(x - 5, y - 5, s + 10, sh + 10, 8); ctx.fill();
     ctx.drawImage(mini, x, y, s, sh);
-    const spot = (car, color, r) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x + car.x * k, y + car.y * k, r, 0, 7); ctx.fill(); };
-    for (const r of rivals) spot(r, '#ffb703', 3);
-    for (const c of civs) if (c.isSpeeder && c.speeding) spot(c, Math.floor(now * 6) % 2 ? '#ff2d55' : '#ff8fa3', 5);
+    const spot = (car, color, r) => { const [px, py] = at(car); ctx.fillStyle = color; ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill(); };
+    for (const c of civs) if (!c.isSpeeder) spot(c, 'rgba(255,255,255,0.35)', 1.5);
+    // lines from each sent police car to its speeder
+    backupPairs.forEach((pr, i) => {
+      const [ax, ay] = at(pr.cop), [bx, by] = at(pr.tgt);
+      ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
+    });
+    // speeders: tap one after picking a police car
+    for (const tg of targets) {
+      const [px, py] = at(tg), idx = backupPairs.findIndex(p => p.tgt === tg), flashOn = Math.floor(now * 6) % 2;
+      const hot = tg.isSpeeder ? (tg.speeding ? (flashOn ? '#ff2d55' : '#ff8fa3') : '#ff9f1c') : '#00e5ff';
+      ctx.strokeStyle = hot; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, backupSel ? 13 + 2 * Math.sin(now * 8) : 10, 0, 7); ctx.stroke();
+      ctx.fillStyle = hot; ctx.beginPath(); ctx.arc(px, py, 5, 0, 7); ctx.fill();
+      if (idx >= 0) { text('🎯' + (idx + 1), px, py - 20, 14, '#ffd166', 'center', 800); }
+      buttons.push({ x: px - 28, y: py - 28, w: 56, h: 56, action: () => pickBackupTarget(tg) });
+    }
     for (const cop of cops) {
-      const px = x + cop.x * k, py = y + cop.y * k, picked = backupPick.indexOf(cop);
-      if (!backupOK(cop)) { spot(cop, '#ff2d55', 4); continue; } // busy chasing: can't be called
+      const [px, py] = at(cop), pi = backupPairs.findIndex(p => p.cop === cop);
+      if (!backupOK(cop)) { spot(cop, '#ff2d55', 4); continue; } // already chasing someone: can't be sent
       const pulse = 1 + 0.15 * Math.sin(now * 6);
-      if (picked >= 0) {
-        ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(px, py, 15, 0, 7); ctx.fill();
-        text(String(picked + 1), px, py, 16, '#1d2733', 'center', 800);
+      if (pi >= 0 || backupSel === cop) {
+        ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(px, py, backupSel === cop ? 15 * pulse : 15, 0, 7); ctx.fill();
+        text(pi >= 0 ? String(pi + 1) : '▶', px, py, 16, '#1d2733', 'center', 800);
       } else {
         ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, py, 11 * pulse, 0, 7); ctx.fill();
         ctx.fillStyle = '#2d7dff'; ctx.beginPath(); ctx.arc(px, py, 8 * pulse, 0, 7); ctx.fill();
       }
-      buttons.push({ x: px - 26, y: py - 26, w: 52, h: 52, action: () => toggleBackupPick(cop) });
+      buttons.push({ x: px - 26, y: py - 26, w: 52, h: 52, action: () => pickBackupCop(cop) });
     }
-    if (player2) { spot(player2, '#ffffff', 5); spot(player2, '#00e5ff', 3.4); text('Friend', x + player2.x * k, y + player2.y * k - 13, 12, '#7df9ff', 'center', 800); }
+    if (player2 && !targets.includes(player2)) { spot(player2, '#ffffff', 5); spot(player2, '#00e5ff', 3.4); text('Friend', x + player2.x * k, y + player2.y * k - 13, 12, '#7df9ff', 'center', 800); }
     spot(player, '#ffffff', 5); spot(player, player.spec.color, 3.4);
     text('You', x + player.x * k, y + player.y * k - 13, 12, '#ffffff', 'center', 800);
-    const bw = Math.min(200, (W - 48) / 2), by = H - 76;
-    button(W / 2 - bw - 8, by, bw, 56, 'CANCEL', () => { state = 'race'; }, '#8a8f98');
-    button(W / 2 + 8, by, bw, 56, backupPick.length ? 'SEND ' + backupPick.length : 'PICK A CAR', sendBackup, backupPick.length ? '#06d6a0' : '#8a8f98');
+    const bw = Math.min(200, (W - 48) / 2), byy = H - 76;
+    button(W / 2 - bw - 8, byy, bw, 56, 'CANCEL', () => { state = 'race'; }, '#8a8f98');
+    button(W / 2 + 8, byy, bw, 56, backupPairs.length ? 'SEND ' + backupPairs.length : 'PICK A CAR', sendBackup, backupPairs.length ? '#06d6a0' : '#8a8f98');
   }
 
   function drawFinish() {

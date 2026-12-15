@@ -2,7 +2,7 @@
 
 Drive anywhere you like around a cartoon San Francisco. On the home screen, pick who you want to be:
 
-- **🚔 Police:** pick a police vehicle, turn your siren on and off with S (or the 🚨 SIREN button; brake with the ↓ arrow), catch speeding cars (they show as flashing red dots on the map) and call in backup. Nobody chases you.
+- **🚔 Police:** pick a police vehicle, turn your siren on and off with S (or the 🚨 SIREN button; brake with the ↓ arrow), catch speeding cars (they show as flashing red dots on the map) and send backup after speeders. Nobody chases you.
 - **🏎️ Speeder:** pick a getaway ride (sports car, muscle car, taxi, motorbike, van, cable car, rocket car or fighter jet). If the police spot you speeding, they'll chase you. Get far enough away to escape and earn a nitro boost. If they box you in while you're slow, you get pulled over.
 
 Your choice is remembered.
@@ -37,7 +37,7 @@ Tap **❓ HOW TO PLAY** on the home screen for a guide to what every button does
 
 **Police chopper:** no runway needed. Tap TAKE OFF (or Space) and it lifts straight up. Up/down moves it forward and back, left/right turns it, and it hovers in place when you let go. Hold ▲ / ▼ (or E / Q) to climb and descend, and tap LAND to come down gently on an open road. It can't stall, but it's slower than the jet, and buildings still block low flying.
 
-**Request backup:** tap 📻 BACKUP (or press R). The game pauses and shows the map. Tap up to 3 police cars, then SEND. They turn on their sirens, drive to you and escort you for 40 seconds. The radio recharges for 15 seconds before you can call again. Cars that are busy chasing you can't be called.
+**Send backup:** tap 📻 BACKUP (or press R). The game pauses and shows the map. Tap one of your police cars, then tap the speeder you want it to chase (speeders show as red or orange rings). Send up to 3 cars. They chase their speeder for 40 seconds, and a speeder with a car on them takes much longer to escape. A car that is already chasing someone can't be sent. The radio recharges for 15 seconds before you can call again.
 
 Change vehicles in the garage on the start screen or from the pause menu.
 
