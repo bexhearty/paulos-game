@@ -920,7 +920,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-15h'; // both devices must run the same version to play together
+  const BUILD = '2026-12-15i'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -1058,7 +1058,13 @@
     }, 60);
     conn.on('open', () => {
       net.connected = true; clearTimeout(net.joinTimer);
-      if (net.role === 'host') { netSend({ t: 'start', hr: role, v: BUILD }); resetRace(); announceRole(); }
+      if (net.role === 'host') {
+        // the computer decides who is the police and who is the speeder (online games only)
+        if (!net.restoreRole) net.restoreRole = role; // remember your own choice for solo play
+        const mine = Math.random() < 0.5 ? 'police' : 'speeder';
+        if (mine !== role) applyRole(mine, false);
+        netSend({ t: 'start', hr: role, v: BUILD }); resetRace(); announceRole();
+      }
       else net.status = 'Connected! Waiting for the host…';
     });
     conn.on('data', netOnData);
@@ -1092,7 +1098,7 @@
     if (m.t === 'start' && net.role === 'guest') {
       if (m.v !== BUILD) { netFail('Your devices have different versions of the game. Refresh the page on both devices and try again.'); return; }
       titleMode = 'main';
-      net.restoreRole = role; // put your own role back when the game ends
+      if (!net.restoreRole) net.restoreRole = role; // put your own role back when the game ends
       const want = m.hr === 'speeder' ? 'police' : 'speeder'; // you get the role the host did not pick
       if (want !== role) applyRole(want, false);
       resetRace(); announceRole();
@@ -1822,15 +1828,15 @@
     panel(x, y, w, h);
     text('👥 2 PLAYER ONLINE', W / 2, y + 38, Math.min(30, w / 12), '#ffd166');
     if (titleMode === 'online') {
-      text('If you host, your friend gets the other role.', W / 2, y + 78, 16, '#e6edf3', 'center', 600);
-      text(`One is the police, one is the speeder. You are ${role === 'police' ? '🚔 POLICE' : '🏎️ SPEEDER'}.`, W / 2, y + 100, 13, '#c9d1d9', 'center', 600);
+      text('The computer picks who is police and who is the speeder.', W / 2, y + 78, 15, '#e6edf3', 'center', 600);
+      text('You find out your role when the game starts.', W / 2, y + 100, 13, '#c9d1d9', 'center', 600);
       button(x + 30, y + 130, w - 60, 56, 'HOST A GAME', netHost);
       button(x + 30, y + 198, w - 60, 56, 'JOIN A GAME', netJoin, '#ffffff');
       button(x + 30, y + 276, w - 60, 54, 'BACK', () => { titleMode = 'main'; }, '#8a8f98');
     } else { // lobby
       text(net.role === 'host' ? 'Tell your friend this code:' : 'Joining with code:', W / 2, y + 84, 16, '#e6edf3', 'center', 600);
       text(net.code || '······', W / 2, y + 150, Math.min(54, (w - 40) / Math.max(4, net.code.length) * 1.5), '#06d6a0', 'center', 800);
-      text(net.role === 'host' ? `You will be the ${role === 'police' ? '🚔 POLICE' : '🏎️ SPEEDER'}. Your friend gets the other one.` : 'You get the role the host did not pick.', W / 2, y + 190, 13, '#c9d1d9', 'center', 600);
+      text('The computer will pick your roles when you both join.', W / 2, y + 190, 13, '#c9d1d9', 'center', 600);
       text(net.status, W / 2, y + 214, 16, '#e6edf3', 'center', 600);
       button(x + 30, y + 256, w - 60, 54, 'CANCEL', () => { netClose(); titleMode = 'main'; }, '#ff8fa3');
     }
@@ -1850,7 +1856,7 @@
       ['🚨', 'Siren', 'S', 'Turn your siren and flashing lights on and off. Tap it again to stop it.'],
       ['📻', 'Backup', 'R', 'The map opens. Tap a police car, then tap the speeder you want it to chase. Send up to 3 cars. A speeder with a car on them takes longer to escape.'],
       ['🔴', 'Red dots', '', 'A flashing red dot on the map is a speeding car. Stay right next to it to catch it.'],
-      ['👥', '2 Player', '', 'One player is the police and the other is the speeder. The host shares a code and the other player types it to join.'],
+      ['👥', '2 Player', '', 'One player is the police and the other is the speeder. The computer picks who. The host shares a code and the other player types it to join.'],
     ] },
     { title: 'BOOST AND FLYING', cards: [
       ['🚀', 'Rocket', 'B', 'Blast off with a burst of speed. Then it recharges.'],
