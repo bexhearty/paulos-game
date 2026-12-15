@@ -920,7 +920,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-15i'; // both devices must run the same version to play together
+  const BUILD = '2026-12-15j'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -2293,10 +2293,10 @@
     glc.style.cssText = 'position:fixed;left:var(--sal);top:var(--sat);width:calc(100% - var(--sal) - var(--sar));height:calc(100% - var(--sat) - var(--sab));pointer-events:none;z-index:0;display:none';
     document.body.insertBefore(glc, canvas);
     canvas.style.zIndex = '1';
-    const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: !isTouch });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 1.5)); // phones: fewer pixels, cooler and smoother
+    const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = isTouch ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     glc.addEventListener('webglcontextlost', e => { // the phone took the graphics memory back: rebuild the 3D view
       e.preventDefault();
       try { glc.remove(); } catch (_) {}
