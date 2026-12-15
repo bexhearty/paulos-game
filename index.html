@@ -565,12 +565,12 @@
     { name: '3D Driver seat', cam: 'cockpit', rotate: true },
     { name: 'Top down map', zoom: 1, rotate: false },
     { name: 'City map', zoom: 0.5, rotate: false },
-  ].filter(v => HAS_GL || !v.cam);
+  ].filter(v => HAS_GL ? !!v.cam : !v.cam); // 3D views only (the flat map views are just a backup for devices with no 3D)
   let viewMode = 0, camZoom = 1, camRot = 0;
-  try { viewMode = clamp(parseInt(localStorage.getItem('sf-view2') || '0', 10) || 0, 0, VIEWS.length - 1); } catch (e) {}
+  try { viewMode = clamp(parseInt(localStorage.getItem('sf-view3') || '0', 10) || 0, 0, VIEWS.length - 1); } catch (e) {}
   function nextView() {
     viewMode = (viewMode + 1) % VIEWS.length;
-    try { localStorage.setItem('sf-view2', String(viewMode)); } catch (e) {}
+    try { localStorage.setItem('sf-view3', String(viewMode)); } catch (e) {}
     flashMsg = { text: '📷 ' + VIEWS[viewMode].name, color: '#ffffff', t: 1.5 };
   }
   let isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -920,7 +920,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-15f'; // both devices must run the same version to play together
+  const BUILD = '2026-12-15g'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
