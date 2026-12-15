@@ -19,7 +19,7 @@ Tap **❓ HOW TO PLAY** on the home screen for a guide to what every button does
 - **Phone / tablet:** touch anywhere on the left half of the screen and the joystick appears under your thumb. The screen stays awake while you play, and the game avoids notches and the home bar. It plays best sideways.
 - **iPad / touch:** joystick bottom-left. In the 3D views: up = go, down = brake/reverse, left/right = steer.
 - **Computer:** ↑ gas, ↓ brake/reverse, ← → steer (or WASD). P = pause, M = mute, C = change camera view.
-- **Camera views** (📷 button or C): **3D Chase** (behind your car, the default), 3D Sky and 3D Driver seat. (Flat map views only appear on devices that can't show 3D.)
+- **Camera views** (📷 button or C): **3D Chase** (behind your car, the default) and **3D Driver seat**. There are no from-above views.
 
 3D uses [three.js](https://threejs.org) r128 (MIT), included as `three.min.js`.
 
