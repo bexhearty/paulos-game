@@ -19,7 +19,8 @@
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none;
   }
-  canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
+  :root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
+  canvas { display: block; position: fixed; left: var(--sal); top: var(--sat); width: calc(100% - var(--sal) - var(--sar)); height: calc(100% - var(--sat) - var(--sab)); }
 </style>
 </head>
 <body>
@@ -523,6 +524,12 @@
     for (let i = 0; i < 4; i++) cops.push(spawnCop());
   }
 
+  let wakeLock = null;
+  function keepAwake() { // stop the screen from going to sleep while you play
+    try { if (navigator.wakeLock && !wakeLock) navigator.wakeLock.request('screen').then(l => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; }); }).catch(() => {}); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && (state === 'race' || netLive())) keepAwake(); });
+
   function resetRace() {
     const y = 28.5 * T;
     player = makeCar(VEHICLES[carIndex], 43.4 * T + (net.role === 'guest' ? 70 : 0), y, Math.PI, { isPlayer: true, cp: 0 });
@@ -536,6 +543,8 @@
     raceTime = 0; countdown = 0; cpIndex = 0; finishOrder = [];
     chasing = false; chaseTime = 0; bustMeter = 0; escapeMeter = 0; copCooldown = 4;
     sirenOn = false;
+    keepAwake();
+    if (isTouch && H > W * 1.1) { flash('↻ Turn your device sideways for the best view', '#ffd166'); flashMsg.t = 5; }
     banner = null; particles = []; timesPulled = 0; timesEscaped = 0; timesCaught = 0;
     state = 'race';
   }
@@ -561,13 +570,15 @@
     flashMsg = { text: '📷 ' + VIEWS[viewMode].name, color: '#ffffff', t: 1.5 };
   }
   let isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-  const pad = { x: 0, y: 0, r: 80 };
+  const pad = { x: 0, y: 0, r: 80, homeX: 0, homeY: 0 };
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2);
-    W = window.innerWidth; H = window.innerHeight;
+    const cr = canvas.getBoundingClientRect();
+    W = Math.round(cr.width) || window.innerWidth; H = Math.round(cr.height) || window.innerHeight;
     canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
     pad.r = Math.max(70, Math.min(115, Math.min(W, H) * 0.14));
-    pad.x = pad.r + 28; pad.y = H - pad.r - 28;
+    pad.homeX = pad.r + 28; pad.homeY = H - pad.r - 28;
+    if (padPointer === null) { pad.x = pad.homeX; pad.y = pad.homeY; }
     zoom = clamp(Math.min(W, H) / 820, 0.55, 1.15);
     if (typeof resize3D === 'function') resize3D();
   }
@@ -604,7 +615,8 @@
 
   let padPointer = null;
   const padVec = { x: 0, y: 0 };
-  function releasePad() { padPointer = null; padVec.x = padVec.y = 0; }
+  function releasePad() { padPointer = null; padVec.x = padVec.y = 0; pad.x = pad.homeX; pad.y = pad.homeY; }
+  function ptr(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
   function updatePad(px, py) {
     const dx = px - pad.x, dy = py - pad.y, d = Math.hypot(dx, dy);
     if (d < pad.r * 0.18) { padVec.x = padVec.y = 0; return; }
@@ -616,21 +628,24 @@
     e.preventDefault();
     initAudio();
     if (e.pointerType === 'touch') isTouch = true;
+    const pt = ptr(e);
     for (const b of buttons) {
-      if (e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h) {
+      if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
         if (b.hold) { altPointer = e.pointerId; altDir = b.hold; return; }
         b.action(); return;
       }
     }
-    if ((state === 'race' || state === 'countdown') && isTouch && padPointer === null &&
-        Math.hypot(e.clientX - pad.x, e.clientY - pad.y) < pad.r * 1.8) {
+    // Floating joystick: touch anywhere on the left half of the screen and the stick appears under your thumb
+    if ((state === 'race' || state === 'countdown') && isTouch && padPointer === null && pt.x < W * 0.5 && pt.y > 56) {
       padPointer = e.pointerId;
+      if (Math.hypot(pt.x - pad.homeX, pt.y - pad.homeY) < pad.r * 1.8) { pad.x = pad.homeX; pad.y = pad.homeY; }
+      else { pad.x = clamp(pt.x, pad.r + 10, W * 0.5); pad.y = clamp(pt.y, pad.r + 60, H - pad.r - 10); }
       try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-      updatePad(e.clientX, e.clientY);
+      updatePad(pt.x, pt.y);
     }
   }, { passive: false });
   canvas.addEventListener('pointermove', e => {
-    if (e.pointerId === padPointer) { e.preventDefault(); updatePad(e.clientX, e.clientY); }
+    if (e.pointerId === padPointer) { e.preventDefault(); const pt = ptr(e); updatePad(pt.x, pt.y); }
   }, { passive: false });
   let altPointer = null, altDir = 0;
   const endPad = e => { if (e.pointerId === padPointer) releasePad(); if (e.pointerId === altPointer) { altPointer = null; altDir = 0; } };
@@ -1950,20 +1965,20 @@
     drawMinimap(now);
 
     if (role === 'police') { // Request backup button
-      const bw = small ? 104 : 124, bx = 12, by = 60, ready = backupCd <= 0;
-      buttons.push({ x: bx, y: by, w: bw, h: 40, action: openBackup });
-      ctx.fillStyle = ready ? 'rgba(45,125,255,0.85)' : 'rgba(0,0,0,0.5)'; roundRect(bx, by, bw, 40, 10); ctx.fill();
-      text(ready ? '📻 BACKUP' : '📻 ' + Math.ceil(backupCd) + 's', bx + bw / 2, by + 20, small ? 14 : 16, ready ? '#ffffff' : '#9aa4b2', 'center', 800);
-      if (!isTouch && ready) text('R', bx + bw / 2, by + 52, 11, '#c9d1d9', 'center', 700);
+      const bw = small ? 112 : 132, bx = 12, by = 58, ready = backupCd <= 0;
+      buttons.push({ x: bx, y: by, w: bw, h: 48, action: openBackup });
+      ctx.fillStyle = ready ? 'rgba(45,125,255,0.85)' : 'rgba(0,0,0,0.5)'; roundRect(bx, by, bw, 48, 12); ctx.fill();
+      text(ready ? '📻 BACKUP' : '📻 ' + Math.ceil(backupCd) + 's', bx + bw / 2, by + 24, small ? 14 : 16, ready ? '#ffffff' : '#9aa4b2', 'center', 800);
+      if (!isTouch && ready) text('R', bx + bw / 2, by + 60, 11, '#c9d1d9', 'center', 700);
     }
 
     if (role === 'police') { // Siren button
-      const bw = small ? 104 : 124, bx = 12, by = 106;
-      buttons.push({ x: bx, y: by, w: bw, h: 40, action: toggleSiren });
+      const bw = small ? 112 : 132, bx = 12, by = 114;
+      buttons.push({ x: bx, y: by, w: bw, h: 48, action: toggleSiren });
       const on = sirenOn && Math.floor(now * 6) % 2 === 0;
-      ctx.fillStyle = sirenOn ? (on ? 'rgba(255,45,85,0.9)' : 'rgba(45,125,255,0.9)') : 'rgba(0,0,0,0.5)'; roundRect(bx, by, bw, 40, 10); ctx.fill();
-      text(sirenOn ? '🚨 SIREN ON' : '🚨 SIREN', bx + bw / 2, by + 20, small ? 13 : 15, '#ffffff', 'center', 800);
-      if (!isTouch) text('S', bx + bw / 2, by + 52, 11, '#c9d1d9', 'center', 700);
+      ctx.fillStyle = sirenOn ? (on ? 'rgba(255,45,85,0.9)' : 'rgba(45,125,255,0.9)') : 'rgba(0,0,0,0.5)'; roundRect(bx, by, bw, 48, 12); ctx.fill();
+      text(sirenOn ? '🚨 SIREN ON' : '🚨 SIREN', bx + bw / 2, by + 24, small ? 13 : 15, '#ffffff', 'center', 800);
+      if (!isTouch) text('S', bx + bw / 2, by + 60, 11, '#c9d1d9', 'center', 700);
     }
 
     { // Jump / take off button
@@ -2181,7 +2196,7 @@
   function init3D() {
     const THREE = window.THREE;
     const glc = document.createElement('canvas');
-    glc.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;display:none';
+    glc.style.cssText = 'position:fixed;left:var(--sal);top:var(--sat);width:calc(100% - var(--sal) - var(--sar));height:calc(100% - var(--sat) - var(--sab));pointer-events:none;z-index:0;display:none';
     document.body.insertBefore(glc, canvas);
     canvas.style.zIndex = '1';
     const renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true });
@@ -2601,6 +2616,8 @@
     requestAnimationFrame(frame);
   }
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => { setTimeout(resize, 250); setTimeout(resize, 800); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
   resize();
   // A world to look at behind the title screen
   player = makeCar(VEHICLES[carIndex], 43.4 * T, 28.5 * T, Math.PI, { isPlayer: true, cp: 0 });
