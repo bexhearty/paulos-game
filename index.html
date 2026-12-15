@@ -904,7 +904,14 @@
   const PEER_SRC = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
   const PEER_SRI = 'sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
   const PEER_PREFIX = 'sf-street-race-';
-  const BUILD = '2026-12-15b'; // both devices must run the same version to play together
+  // Helper servers that let two devices find a path to each other (STUN) or relay the game when
+  // their networks block a direct link (TURN). These are free public servers, so they can be slow or busy.
+  const ICE_CONFIG = { iceServers: [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+    { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+  ] };
+  const BUILD = '2026-12-15c'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -944,9 +951,10 @@
     if (state === 'race' || state === 'pause' || state === 'backup') { player2 = null; rebuildAll(); state = 'title'; titleMode = 'main'; }
     flash(msg, '#ff6b6b'); flashMsg.t = 5;
   }
+  const iceState = () => { try { return net.conn.peerConnection.iceConnectionState; } catch (e) { return 'unknown'; } };
   function netLost() {
     if (!net.role) return;
-    if (!net.connected) { netFail("Couldn't connect to your friend. Try both devices on the same Wi-Fi."); return; }
+    if (!net.connected) { netFail("Couldn't connect to your friend (network: " + iceState() + "). Try both devices on the same Wi-Fi."); return; }
     const wasGuest = net.role === 'guest';
     netClose(); player2 = null; rebuildAll();
     if (chasing) endChase(5); // nobody left to chase
@@ -986,7 +994,7 @@
     let code = ''; for (let i = 0; i < 6; i++) code += letters[(Math.random() * letters.length) | 0];
     passRoom(code).then(room => {
       if (net.role !== 'host') return;
-      const peer = new Peer(room);
+      const peer = new Peer(room, { config: ICE_CONFIG });
       net.peer = peer;
       peer.on('open', () => { net.code = code; net.status = 'Waiting for your friend to type this code…'; });
       // Phones drop the matchmaking connection when you switch apps (to text the code, for example). Get back on it.
@@ -1003,10 +1011,10 @@
     net.role = 'guest'; net.code = code; net.status = 'Connecting…'; titleMode = 'lobby';
     loadPeerJS(() => passRoom(code).then(room => {
       if (net.role !== 'guest') return;
-      const peer = new Peer(); net.peer = peer;
+      const peer = new Peer(undefined, { config: ICE_CONFIG }); net.peer = peer;
       peer.on('open', () => {
         setupConn(peer.connect(room, { reliable: true }));
-        net.joinTimer = setTimeout(() => { if (!net.connected) netFail("Found the game, but couldn't connect to your friend. Try both devices on the same Wi-Fi."); }, 20000);
+        net.joinTimer = setTimeout(() => { if (!net.connected) netFail("Found the game, but couldn't connect to your friend (network: " + iceState() + "). Try both devices on the same Wi-Fi."); }, 25000);
       });
       peer.on('error', e => netFail(e.type === 'peer-unavailable' ? "Couldn't find that code. Check it, and make sure your friend is still on the HOST screen with the page open." : 'Connection problem (' + e.type + ')'));
     }), netFail);
