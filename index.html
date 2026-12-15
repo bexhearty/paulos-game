@@ -320,6 +320,10 @@
     car.speed = Math.abs(vf); car.throttle = clamp(Math.abs(vf) / sp.flySp, 0, 1);
     car.boost = Math.max(0, car.boost - dt);
     car.frozen = Math.max(0, car.frozen - dt);
+    if (car.landing && car.z <= 15 && car.isPlayer && !onRoad(car)) { // not a road: hover and look for one
+      car.landing = false; car.z = Math.max(car.z, 30); car.vz = 0;
+      flash('🚧 You can only land on a road! Fly to one.', '#ffd166');
+    }
     if (car.landing && car.z <= 0) { // touchdown
       car.z = 0; car.vz = 0; car.fly = false; car.landing = false; car.pitch = 0; car.bank = 0;
       car.vx *= 0.3; car.vy *= 0.3;
@@ -368,6 +372,10 @@
     car.z = Math.min(MAX_ALT, car.z + car.speed * Math.sin(car.pitch) * dt);
     car.boost = Math.max(0, car.boost - dt);
     car.frozen = Math.max(0, car.frozen - dt);
+    if (car.z <= 0 && car.isPlayer && !onRoad(car)) { // not a road: you can't land here, pull up and try again
+      car.z = 25; car.landing = false; car.autoClimb = 1.6; car.pitch = Math.max(car.pitch, 0.1);
+      flash('🚧 You can only land on a road!', '#ffd166');
+    }
     if (car.z <= 0) { // touchdown
       const hard = car.pitch < -0.18 || Math.abs(car.bank) > 0.4;
       car.z = 0; car.vz = 0; car.fly = false; car.landing = false; car.pitch = 0;
@@ -430,6 +438,27 @@
     }
     return impact;
   }
+
+  // Put a car back on the nearest road (used when it ends up somewhere it can't drive)
+  function snapToRoad(car) {
+    const c0 = tc(car.x), r0 = tc(car.y);
+    for (let rad = 0; rad <= 24; rad++) {
+      let best = null, bd = 1e9;
+      for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++) {
+        if (Math.max(Math.abs(dr), Math.abs(dc)) !== rad) continue;
+        const c = c0 + dc, r = r0 + dr;
+        if (!inB(c, r) || !isRoadish(c, r)) continue;
+        const d = dc * dc + dr * dr; if (d < bd) { bd = d; best = [c, r]; }
+      }
+      if (best) {
+        car.x = (best[0] + 0.5) * T; car.y = (best[1] + 0.5) * T; car.vx = car.vy = 0;
+        car.z = 0; car.vz = 0; car.fly = false; car.landing = false; car.pitch = 0; car.bank = 0;
+        return true;
+      }
+    }
+    return false;
+  }
+  const onRoad = car => isRoadish(tc(car.x), tc(car.y));
 
   // Follow a distance field along the roads, keeping to the right-hand lane
   function navTarget(car, field) {
@@ -739,7 +768,7 @@
   function changeCar(d) {
     carIndex = (carIndex + d + VEHICLES.length) % VEHICLES.length;
     saveLS(carKey(), carIndex);
-    if (player && garageFrom === 'pause') { player.fly = false; player.spec = VEHICLES[carIndex]; player.color = player.spec.color; player.rad = player.spec.wid * 0.6 + 2; }
+    if (player && garageFrom === 'pause') { player.fly = false; player.landing = false; player.z = 0; player.vz = 0; player.spec = VEHICLES[carIndex]; player.color = player.spec.color; player.rad = player.spec.wid * 0.6 + 2; if (!onRoad(player)) snapToRoad(player); }
     beep(500 + carIndex * 60, 0.06, 'square', 0.06);
   }
   function openGarage() {
@@ -920,7 +949,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-15j'; // both devices must run the same version to play together
+  const BUILD = '2026-12-15k'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -1159,6 +1188,7 @@
     netSend(Object.assign({ t: 'p', v: BUILD }, myCarState()));
   }
 
+  let offRoadT = 0;
   function update(dt) {
     titleCam.t += dt;
     if (banner) { banner.t -= dt; if (banner.t <= 0) banner = null; }
@@ -1184,6 +1214,10 @@
     const hit = drive(player, pc.thr, pc.steer, dt);
     if (hit > 200) { beep(120, 0.15, 'square', Math.min(0.15, hit / 2500)); smoke(player.x, player.y, 6); }
     if (racing) checkCoins();
+    if (racing && !player.fly && player.z <= 1 && !onRoad(player)) { // stuck where there is no road
+      offRoadT += dt;
+      if (offRoadT > 0.6) { offRoadT = 0; if (snapToRoad(player)) flash('🚧 Back on the road!', '#ffd166'); }
+    } else offRoadT = 0;
     if (false && reachCheckpoint(player)) {
       beep(988, 0.1, 'triangle'); setTimeout(() => beep(1319, 0.15, 'triangle'), 80);
       if (player.finished) finishRace();
@@ -2661,7 +2695,15 @@
     } else if (v.cam === 'chase') { want = new THREE.Vector3(p.x - fx * 135, gh + 58, p.y - fy * 135); look = new THREE.Vector3(p.x + fx * 80, gh + 22, p.y + fy * 80); }
     else if (v.cam === 'cockpit') { want = new THREE.Vector3(p.x + fx * 4, gh + 26, p.y + fy * 4); look = new THREE.Vector3(p.x + fx * 220, gh + 18, p.y + fy * 220); }
     else { want = new THREE.Vector3(p.x, gh + 950, p.y + 260); look = new THREE.Vector3(p.x, gh, p.y); }
+    if (v.cam === 'chase') { // keep buildings (and the mountain) from getting in the way: pull the camera in, and up, until the car is in view
+      const o = new THREE.Vector3(p.x, gh + 28, p.y), dir = want.clone().sub(o);
+      const blocked = (x, y, z) => { const c = tc(x), r = tc(y); if (!inB(c, r)) return false; const t = map[r * COLS + c]; return ((t === BLD || t === HOUSE) && z < bldHeight(c, r) + 6) || (t === HILL && z < tamH(x, y) + 6); };
+      let free = 1;
+      for (let i = 1; i <= 20; i++) { const t = i / 20; if (blocked(o.x + dir.x * t, o.z + dir.z * t, o.y + dir.y * t)) { free = Math.max(0.1, (i - 1) / 20 - 0.03); break; } }
+      if (free < 1) { want.copy(o).addScaledVector(dir, free); want.y += (1 - free) * 40; }
+    }
     if (!three.camPos || three.lastCam !== v.cam) { three.camPos = want.clone(); three.look.copy(look); }
+    else if (v.cam === 'chase') { const cp = three.camPos, c = tc(cp.x), r = tc(cp.z); if (inB(c, r) && (map[r * COLS + c] === BLD || map[r * COLS + c] === HOUSE) && cp.y < bldHeight(c, r) + 6) cp.copy(want); } // never let the smoothed camera sit inside a building
     const k = v.cam === 'cockpit' ? 0.5 : 0.15;
     three.camPos.lerp(want, k); three.look.lerp(look, v.cam === 'cockpit' ? 0.5 : 0.3);
     three.lastCam = v.cam;
