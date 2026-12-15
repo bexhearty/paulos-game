@@ -911,7 +911,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-15d'; // both devices must run the same version to play together
+  const BUILD = '2026-12-15e'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -1079,6 +1079,7 @@
   };
   function netOnData(m) {
     if (!m || typeof m !== 'object') return;
+    net.lastRx = Date.now(); net.rx = (net.rx || 0) + 1;
     if (m.t === 'start' && net.role === 'guest') {
       if (m.v !== BUILD) { netFail('Your devices have different versions of the game. Refresh the page on both devices and try again.'); return; }
       titleMode = 'main';
@@ -2011,6 +2012,21 @@
     text('📷', W - 137, 27, 18);
 
     drawMinimap(now);
+
+    if (net.role && player2) { // where is my friend? an arrow, the distance, and whether their data is arriving
+      const live = Date.now() - (net.lastRx || 0) < 3000, dist = Math.round(Math.hypot(player2.x - player.x, player2.y - player.y) / T);
+      const px = W / 2, py = H - 34, pw = 200;
+      ctx.fillStyle = 'rgba(16,22,32,0.78)'; roundRect(px - pw / 2, py - 24, pw, 48, 24); ctx.fill();
+      ctx.strokeStyle = live ? '#00e5ff' : '#ff6b6b'; ctx.lineWidth = 2; roundRect(px - pw / 2, py - 24, pw, 48, 24); ctx.stroke();
+      if (live) {
+        const rel = is3DView() || VIEWS[viewMode].rotate; // views that follow your heading point 'up' = straight ahead; map views are north-up
+        const ang = Math.atan2(player2.y - player.y, player2.x - player.x) + Math.PI / 2 - (rel ? player.a : 0);
+        ctx.save(); ctx.translate(px - pw / 2 + 30, py); ctx.rotate(ang);
+        ctx.fillStyle = '#00e5ff'; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(11, 11); ctx.lineTo(0, 5); ctx.lineTo(-11, 11); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        text(`Friend: ${dist} blocks`, px + 18, py, 15, '#ffffff', 'center', 800);
+      } else text('⚠ No data from friend', px, py, 15, '#ff9a9a', 'center', 800);
+    }
 
     if (role === 'police') { // Request backup button
       const bw = small ? 112 : 132, bx = 12, by = 58, ready = backupCd <= 0;
