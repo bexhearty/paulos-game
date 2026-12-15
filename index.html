@@ -900,6 +900,7 @@
   const PEER_SRC = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
   const PEER_SRI = 'sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
   const PEER_PREFIX = 'sf-street-race-';
+  const BUILD = '2026-12-15a'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -1006,7 +1007,7 @@
     net.conn = conn;
     conn.on('open', () => {
       net.connected = true; clearTimeout(net.joinTimer);
-      if (net.role === 'host') { netSend({ t: 'start', hr: role }); resetRace(); announceRole(); }
+      if (net.role === 'host') { netSend({ t: 'start', hr: role, v: BUILD }); resetRace(); announceRole(); }
       else net.status = 'Connected! Waiting for the host…';
     });
     conn.on('data', netOnData);
@@ -1037,13 +1038,17 @@
   function netOnData(m) {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'start' && net.role === 'guest') {
+      if (m.v !== BUILD) { netFail('Your devices have different versions of the game. Refresh the page on both devices and try again.'); return; }
       titleMode = 'main';
       net.restoreRole = role; // put your own role back when the game ends
       const want = m.hr === 'speeder' ? 'police' : 'speeder'; // you get the role the host did not pick
       if (want !== role) applyRole(want, false);
       resetRace(); announceRole();
     }
-    else if (m.t === 'p' && net.role === 'host') netApplyOther(m);
+    else if (m.t === 'p' && net.role === 'host') {
+      if (m.v !== BUILD) { netFail('Your devices have different versions of the game. Refresh the page on both devices and try again.'); return; }
+      netApplyOther(m);
+    }
     else if (m.t === 's' && net.role === 'guest') {
       netApplyOther(m.h);
       timesCaught = m.n | 0; timesEscaped = m.e | 0; timesPulled = m.pu | 0;
@@ -1094,7 +1099,7 @@
     net.sendT -= dt;
     if (net.sendT > 0 || !net.connected) return;
     net.sendT = 0.05;
-    netSend(Object.assign({ t: 'p' }, myCarState()));
+    netSend(Object.assign({ t: 'p', v: BUILD }, myCarState()));
   }
 
   function update(dt) {
@@ -1934,6 +1939,7 @@
     button(W - bw - 18, H - 68, bw, 52, '❓ HOW TO PLAY', () => { titleMode = 'help'; }, '#ffffff');
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
     text(help, 16, H - 20, 13, '#e6edf3', 'left', 600);
+    text('version ' + BUILD, 16, H - 38, 10, '#9aa4b2', 'left', 600);
   }
 
   function drawGarage(now) {
