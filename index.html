@@ -528,7 +528,11 @@
   function keepAwake() { // stop the screen from going to sleep while you play
     try { if (navigator.wakeLock && !wakeLock) navigator.wakeLock.request('screen').then(l => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; }); }).catch(() => {}); } catch (e) {}
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && (state === 'race' || netLive())) keepAwake(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (state === 'race' || netLive() || (net.role && titleMode === 'lobby')) keepAwake();
+    try { if (net.role && net.peer && net.peer.disconnected && !net.peer.destroyed) net.peer.reconnect(); } catch (e) {} // back from another app: rejoin the matchmaking service
+  });
 
   function resetRace() {
     const y = 28.5 * T;
@@ -900,7 +904,7 @@
   const PEER_SRC = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
   const PEER_SRI = 'sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
   const PEER_PREFIX = 'sf-street-race-';
-  const BUILD = '2026-12-15a'; // both devices must run the same version to play together
+  const BUILD = '2026-12-15b'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -942,6 +946,7 @@
   }
   function netLost() {
     if (!net.role) return;
+    if (!net.connected) { netFail("Couldn't connect to your friend. Try both devices on the same Wi-Fi."); return; }
     const wasGuest = net.role === 'guest';
     netClose(); player2 = null; rebuildAll();
     if (chasing) endChase(5); // nobody left to chase
@@ -972,6 +977,7 @@
   }
   function netHost() {
     net.role = 'host'; net.status = 'Starting…'; net.code = ''; titleMode = 'lobby';
+    keepAwake();
     loadPeerJS(() => tryHost(0), netFail);
   }
   function tryHost(n) {
@@ -983,6 +989,8 @@
       const peer = new Peer(room);
       net.peer = peer;
       peer.on('open', () => { net.code = code; net.status = 'Waiting for your friend to type this code…'; });
+      // Phones drop the matchmaking connection when you switch apps (to text the code, for example). Get back on it.
+      peer.on('disconnected', () => { if (net.peer === peer && !net.connected) { net.status = 'Reconnecting…'; try { peer.reconnect(); } catch (e) {} } });
       peer.on('connection', conn => { if (net.conn) { conn.close(); return; } setupConn(conn); });
       peer.on('error', e => {
         if (e.type === 'unavailable-id' && n < 6) { try { peer.destroy(); } catch (_) {} tryHost(n + 1); }
@@ -998,9 +1006,9 @@
       const peer = new Peer(); net.peer = peer;
       peer.on('open', () => {
         setupConn(peer.connect(room, { reliable: true }));
-        net.joinTimer = setTimeout(() => { if (!net.connected) netFail("Couldn't find a game with that code."); }, 15000);
+        net.joinTimer = setTimeout(() => { if (!net.connected) netFail("Found the game, but couldn't connect to your friend. Try both devices on the same Wi-Fi."); }, 20000);
       });
-      peer.on('error', e => netFail(e.type === 'peer-unavailable' ? "Couldn't find a game with that code. Check it and that your friend is hosting." : 'Connection problem (' + e.type + ')'));
+      peer.on('error', e => netFail(e.type === 'peer-unavailable' ? "Couldn't find that code. Check it, and make sure your friend is still on the HOST screen with the page open." : 'Connection problem (' + e.type + ')'));
     }), netFail);
   }
   function setupConn(conn) {
