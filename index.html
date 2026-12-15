@@ -2707,7 +2707,7 @@
   // =====================================================================
   let last = performance.now();
   function frame(nowMs) {
-    const dt = Math.min(0.05, (nowMs - last) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (nowMs - last) / 1000));
     last = nowMs;
     try {
       // two physics sub-steps per frame keeps fast cars from clipping into buildings
