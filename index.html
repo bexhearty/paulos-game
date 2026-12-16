@@ -952,7 +952,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-15n'; // both devices must run the same version to play together
+  const BUILD = '2026-12-16a'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -2422,7 +2422,11 @@
         else uv.setXY(i, uv.getX(i) * 2.6, uv.getY(i) * hb / 88);
       }
       const im = new THREE.InstancedMesh(geo, bmat, list.length);
-      list.forEach((b, i) => { m4.makeScale(b.w, hb, b.d); m4.setPosition(b.x, b.base, b.z); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(b.color)); bmap.set(b.c + ',' + b.r, { im, i, b, hb }); });
+      const gmat = bmat.clone(); gmat.transparent = true; gmat.opacity = 0.3; gmat.depthWrite = false; // see-through copy, shown instead of a building that blocks the view
+      const gim = new THREE.InstancedMesh(geo, gmat, list.length); gim.frustumCulled = false;
+      const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+      list.forEach((b, i) => { m4.makeScale(b.w, hb, b.d); m4.setPosition(b.x, b.base, b.z); im.setMatrixAt(i, m4); im.setColorAt(i, col.set(b.color)); gim.setMatrixAt(i, zeroM); gim.setColorAt(i, col.set(b.color)); bmap.set(b.c + ',' + b.r, { im, gim, i, b, hb }); });
+      scene.add(gim);
       im.castShadow = true; im.receiveShadow = true;
       scene.add(im);
     }
@@ -2699,25 +2703,42 @@
     } else if (v.cam === 'chase') { want = new THREE.Vector3(p.x - fx * 135, gh + 58, p.y - fy * 135); look = new THREE.Vector3(p.x + fx * 80, gh + 22, p.y + fy * 80); }
     else if (v.cam === 'cockpit') { want = new THREE.Vector3(p.x + fx * 4, gh + 26, p.y + fy * 4); look = new THREE.Vector3(p.x + fx * 220, gh + 18, p.y + fy * 220); }
     else { want = new THREE.Vector3(p.x, gh + 950, p.y + 260); look = new THREE.Vector3(p.x, gh, p.y); }
-    // The chase camera always stays the same distance away. Buildings that would block the view are hidden instead.
+    // The chase camera always stays the same distance from your car. If a building is in the way it swings
+    // up a bit (same distance) to look over it, and any building still blocking turns see-through.
     {
-      const need = new Set();
-      if (v.cam === 'chase') {
-        const ox = p.x, oy = gh + 28, oz = p.y, dx = want.x - ox, dy = want.y - oy, dz = want.z - oz;
+      const tilesBlocking = (o, w) => {
+        const out = new Set(), dx = w.x - o.x, dy = w.y - o.y, dz = w.z - o.z;
         for (let i = 1; i <= 24; i++) {
-          const t = i / 24, x = ox + dx * t, y = oy + dy * t, z = oz + dz * t, c = tc(x), r = tc(z);
+          const t = i / 24, x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t, c = tc(x), r = tc(z);
           for (const [cc, rr] of [[c, r], [c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]]) {
             if (!inB(cc, rr) || map[rr * COLS + cc] !== BLD) continue;
-            if (cc === c && rr === r ? y < bldHeight(cc, rr) + 8 : (t > 0.55 && y < bldHeight(cc, rr) * 0.7)) need.add(cc + ',' + rr);
+            if (cc === c && rr === r ? y < bldHeight(cc, rr) + 8 : (t > 0.55 && y < bldHeight(cc, rr) * 0.7)) out.add(cc + ',' + rr);
+          }
+        }
+        return out;
+      };
+      let need = new Set();
+      if (v.cam === 'chase') {
+        const o = new THREE.Vector3(p.x, gh + 28, p.y);
+        need = tilesBlocking(o, want);
+        if (need.size && !p.fly) { // same distance, higher angle
+          const off = want.clone().sub(o), R = off.length(), hz = Math.hypot(off.x, off.z), th0 = Math.atan2(off.y, hz);
+          for (let th = th0 + 0.1; th <= 0.95; th += 0.1) {
+            const cand = new THREE.Vector3(o.x + off.x / hz * R * Math.cos(th), o.y + R * Math.sin(th), o.z + off.z / hz * R * Math.cos(th));
+            const n2 = tilesBlocking(o, cand);
+            need = n2; want.copy(cand);
+            if (!n2.size) break;
           }
         }
       }
       const mm = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0), touched = new Set();
-      for (const key of need) if (!three.hiddenB.has(key)) { const e = three.bmap.get(key); if (e) { e.im.setMatrixAt(e.i, zero); touched.add(e.im); three.hiddenB.add(key); } }
-      for (const key of [...three.hiddenB]) if (!need.has(key)) {
-        const e = three.bmap.get(key); three.hiddenB.delete(key);
-        if (e) { mm.makeScale(e.b.w, e.hb, e.b.d); mm.setPosition(e.b.x, e.b.base, e.b.z); e.im.setMatrixAt(e.i, mm); touched.add(e.im); }
-      }
+      const place = (e, solid) => {
+        mm.makeScale(e.b.w, e.hb, e.b.d); mm.setPosition(e.b.x, e.b.base, e.b.z);
+        e.im.setMatrixAt(e.i, solid ? mm : zero); e.gim.setMatrixAt(e.i, solid ? zero : mm);
+        touched.add(e.im); touched.add(e.gim);
+      };
+      for (const key of need) if (!three.hiddenB.has(key)) { const e = three.bmap.get(key); if (e) { place(e, false); three.hiddenB.add(key); } }
+      for (const key of [...three.hiddenB]) if (!need.has(key)) { const e = three.bmap.get(key); three.hiddenB.delete(key); if (e) place(e, true); }
       for (const im of touched) im.instanceMatrix.needsUpdate = true;
     }
     if (!three.camPos || three.lastCam !== v.cam) { three.camPos = want.clone(); three.look.copy(look); }
