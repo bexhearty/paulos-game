@@ -961,7 +961,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-16g'; // every device must run the same version to play together
+  const BUILD = '2026-12-16h'; // every device must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0,
                 peers: new Map(), nextId: 0, started: false, myPid: 'h', ids: [], sp: 'h', count: 1 };
   let others = [];          // every other human player's car
@@ -2609,11 +2609,11 @@
       }
       // the road deck: stiffening truss along both sides, and a dark floor under the road
       const deckLen = 6 * T;
-      for (const x of [x0 + 2, x1 - 2]) { L(new THREE.BoxGeometry(5, 14, deckLen), orange, x, DECK - 5, 25 * T); L(new THREE.BoxGeometry(3, 5, deckLen), lite, x, DECK + 4, 25 * T); }
-      L(new THREE.BoxGeometry(T, 4, deckLen), '#3a3f47', xm, DECK - 12, 25 * T);
+      for (const x of [x0 + 2, x1 - 2]) { L(new THREE.BoxGeometry(5, 12, deckLen), orange, x, DECK - 4, 25 * T); L(new THREE.BoxGeometry(3, 5, deckLen - 6), lite, x, DECK + 4.5, 25 * T); } // slightly different sizes so no faces overlap (that made it blink)
+      L(new THREE.BoxGeometry(T - 4, 4, deckLen - 4), '#3a3f47', xm, -3.5, 25 * T); // well below the painted road, so the two never flicker
       // diagonal truss pieces along the underside
       const trussGeo = new THREE.BoxGeometry(2, 2, 15);
-      for (let z = 22 * T + 6; z < 28 * T; z += 16) for (const x of [x0 + 2, x1 - 2]) { const d = L(trussGeo, orange, x, DECK - 5, z + 8); d.rotation.x = ((z / 16) | 0) % 2 ? 0.9 : -0.9; }
+      for (let z = 22 * T + 6; z < 28 * T; z += 16) for (const x of [x0 + 2, x1 - 2]) { const d = L(trussGeo, orange, x, DECK - 4, z + 8); d.rotation.x = ((z / 16) | 0) % 2 ? 0.9 : -0.9; }
       // the cables: the main span sags between the tower tops, and each side span swoops down to the shore
       const cableY = z => {
         const lo = zT[0], hi = zT[1];
