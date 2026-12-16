@@ -950,7 +950,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-16b'; // both devices must run the same version to play together
+  const BUILD = '2026-12-16c'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -2725,6 +2725,11 @@
       if (v.cam === 'chase') {
         const o = new THREE.Vector3(p.x, gh + 28, p.y);
         need = tilesBlocking(o, want);
+        // Only react if the view has been blocked for 7 seconds in a row (a building you just drive past is ignored)
+        const dtc = Math.min(0.2, Math.max(0, now - (three.lastNow || now))); three.lastNow = now;
+        if (need.size) { three.blockT = (three.blockT || 0) + dtc; three.clearT = 0; }
+        else { three.clearT = (three.clearT || 0) + dtc; if (three.clearT > 1) three.blockT = 0; }
+        if ((three.blockT || 0) < 7) need = new Set();
         if (need.size && !p.fly) { // same distance, higher angle
           const off = want.clone().sub(o), R = off.length(), hz = Math.hypot(off.x, off.z), th0 = Math.atan2(off.y, hz);
           for (let th = th0 + 0.1; th <= 0.95; th += 0.1) {
