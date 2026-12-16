@@ -950,7 +950,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-16d'; // both devices must run the same version to play together
+  const BUILD = '2026-12-16e'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -2722,12 +2722,16 @@
       let need = new Set();
       if (v.cam === 'chase') {
         const o = new THREE.Vector3(p.x, gh + 28, p.y);
-        need = tilesBlocking(o, want);
-        // Only react if the view has been blocked for 7 seconds in a row (a building you just drive past is ignored)
+        // Is the line from the camera (where it really is right now) to your car going through a building?
+        const real = three.camPos && three.lastCam === 'chase' ? three.camPos : want;
+        const actual = tilesBlocking(o, real);
+        need = actual;
+        // Only react if the view has been blocked for 7 seconds in a row without a single clear moment
         const dtc = Math.min(0.2, Math.max(0, now - (three.lastNow || now))); three.lastNow = now;
-        if (need.size) { three.blockT = (three.blockT || 0) + dtc; three.clearT = 0; }
-        else { three.clearT = (three.clearT || 0) + dtc; if (three.clearT > 1) three.blockT = 0; }
+        if (actual.size) { three.blockT = (three.blockT || 0) + dtc; three.clearT = 0; }
+        else { three.clearT = (three.clearT || 0) + dtc; if (three.clearT > 0.3) three.blockT = 0; } // any clear moment starts the 7 seconds over
         if ((three.blockT || 0) < 7) need = new Set();
+        else if (!need.size) need = tilesBlocking(o, want); // already reacting: keep the buildings see-through until it is clear
         if (need.size && !p.fly) { // same distance, higher angle
           const off = want.clone().sub(o), R = off.length(), hz = Math.hypot(off.x, off.z), th0 = Math.atan2(off.y, hz);
           for (let th = th0 + 0.1; th <= 0.95; th += 0.1) {
@@ -2826,6 +2830,18 @@
   all = [player, ...cops, ...civs];
   camX = 24 * T; camY = 20 * T; camZoom = zoom;
   requestAnimationFrame(frame);
+
+  // If this page came from an old cache, fetch the newest version and reload once (so everyone ends up on the same version)
+  (async () => {
+    try {
+      const r = await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' });
+      const m = (await r.text()).match(/const BUILD = '([^']+)'/);
+      if (m && m[1] !== BUILD && !sessionStorage.getItem('sf-reloaded-' + m[1])) {
+        sessionStorage.setItem('sf-reloaded-' + m[1], '1');
+        location.replace(location.pathname + '?v=' + m[1]);
+      }
+    } catch (e) {}
+  })();
 
   // Hooks for automated tests
   window.__game = {
