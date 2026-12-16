@@ -950,7 +950,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-16c'; // both devices must run the same version to play together
+  const BUILD = '2026-12-16d'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -2714,10 +2714,8 @@
         const out = new Set(), dx = w.x - o.x, dy = w.y - o.y, dz = w.z - o.z;
         for (let i = 1; i <= 24; i++) {
           const t = i / 24, x = o.x + dx * t, y = o.y + dy * t, z = o.z + dz * t, c = tc(x), r = tc(z);
-          for (const [cc, rr] of [[c, r], [c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]]) {
-            if (!inB(cc, rr) || map[rr * COLS + cc] !== BLD) continue;
-            if (cc === c && rr === r ? y < bldHeight(cc, rr) + 8 : (t > 0.55 && y < bldHeight(cc, rr) * 0.7)) out.add(cc + ',' + rr);
-          }
+          // only a building the line of sight actually passes through counts (buildings along the side of the street do not)
+          if (inB(c, r) && map[r * COLS + c] === BLD && y < bldHeight(c, r) + 8) out.add(c + ',' + r);
         }
         return out;
       };
