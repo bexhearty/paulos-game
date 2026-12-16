@@ -961,7 +961,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-16f'; // every device must run the same version to play together
+  const BUILD = '2026-12-16g'; // every device must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0,
                 peers: new Map(), nextId: 0, started: false, myPid: 'h', ids: [], sp: 'h', count: 1 };
   let others = [];          // every other human player's car
@@ -2588,19 +2588,51 @@
     { L(new THREE.BoxGeometry(3 * T - 6, 50, T - 24), '#efe6d2', 43.5 * T, 25, 27 * T + 12 + (T - 24) / 2);
       L(new THREE.BoxGeometry(30, 150, 30), '#e2d6bd', 43.5 * T, 75, 27.6 * T);
       L(new THREE.ConeGeometry(18, 30, 4), '#7a8a7a', 43.5 * T, 165, 27.6 * T); }
-    // Golden Gate Bridge: towers, railings and cables
-    { const red = '#c1440e', x0 = 16 * T, x1 = 17 * T;
-      for (const r of [23.5, 26.5]) {
-        for (const x of [x0 - 3, x1 + 3]) L(new THREE.BoxGeometry(12, 240, 14), red, x, 120, r * T);
-        for (const y of [90, 170, 232]) L(new THREE.BoxGeometry(T + 18, 10, 10), red, (x0 + x1) / 2, y, r * T);
+    // Golden Gate Bridge: International Orange art-deco towers, a long truss deck, swooping main cables and vertical suspenders
+    { const orange = '#c0361b', lite = '#d4502a', x0 = 16 * T, x1 = 17 * T, xm = (x0 + x1) / 2, zT = [23.5 * T, 26.5 * T], zc = 25 * T;
+      const TOP = 238, DECK = 10, SAG = 44; // tower height, road height, lowest point of the main cable
+      const legX = [x0 - 8, x1 + 8];
+      for (const zt of zT) {
+        for (const x of legX) { // each tower leg is tapered and made of stacked cells, like the real towers
+          const leg = L(new THREE.CylinderGeometry(5.5, 8.5, TOP, 4), orange, x, TOP / 2, zt); leg.rotation.y = Math.PI / 4;
+          L(new THREE.BoxGeometry(8, 6, 9), lite, x, TOP + 3, zt);            // cap
+        }
+        // horizontal portal struts (the ones that make the towers look like the real thing), with arched corners
+        for (const [y, h] of [[60, 9], [105, 7], [150, 7], [190, 7], [226, 8]]) {
+          L(new THREE.BoxGeometry(legX[1] - legX[0], h, 8), orange, xm, y, zt);
+          for (const x of legX) for (const sx of [-1, 1]) { const g = L(new THREE.BoxGeometry(4, 18, 6), orange, x + sx * 8, y - 10, zt); g.rotation.z = sx * 0.7; }
+        }
+        for (let k = 0; k < 4; k++) { // X bracing between the struts
+          const y0 = [60, 105, 150, 190][k], y1 = [105, 150, 190, 226][k], len = Math.hypot(legX[1] - legX[0], y1 - y0);
+          for (const sg of [-1, 1]) { const d = L(new THREE.BoxGeometry(len, 2.6, 3), lite, xm, (y0 + y1) / 2, zt); d.rotation.z = sg * Math.atan2(y1 - y0, legX[1] - legX[0]); }
+        }
       }
-      for (const x of [x0 + 4, x1 - 4]) L(new THREE.BoxGeometry(4, 8, 6 * T), red, x, 4, 25 * T);
-      const cableMat = new THREE.LineBasicMaterial({ color: '#e8622c' });
-      for (const x of [x0 - 3, x1 + 3]) {
-        const pts = [];
-        for (let i = 0; i <= 30; i++) { const z = 22 * T + i * (6 * T / 30); const zz = (z - 25 * T) / (1.5 * T); pts.push(new THREE.Vector3(x, Math.min(236, 30 + 206 * zz * zz), z)); }
-        scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), cableMat));
+      // the road deck: stiffening truss along both sides, and a dark floor under the road
+      const deckLen = 6 * T;
+      for (const x of [x0 + 2, x1 - 2]) { L(new THREE.BoxGeometry(5, 14, deckLen), orange, x, DECK - 5, 25 * T); L(new THREE.BoxGeometry(3, 5, deckLen), lite, x, DECK + 4, 25 * T); }
+      L(new THREE.BoxGeometry(T, 4, deckLen), '#3a3f47', xm, DECK - 12, 25 * T);
+      // diagonal truss pieces along the underside
+      const trussGeo = new THREE.BoxGeometry(2, 2, 15);
+      for (let z = 22 * T + 6; z < 28 * T; z += 16) for (const x of [x0 + 2, x1 - 2]) { const d = L(trussGeo, orange, x, DECK - 5, z + 8); d.rotation.x = ((z / 16) | 0) % 2 ? 0.9 : -0.9; }
+      // the cables: the main span sags between the tower tops, and each side span swoops down to the shore
+      const cableY = z => {
+        const lo = zT[0], hi = zT[1];
+        if (z >= lo && z <= hi) { const u = (z - zc) / (1.5 * T); return SAG + (TOP - SAG) * u * u; }
+        const t = z < lo ? (lo - z) / (1.5 * T) : (z - hi) / (1.5 * T);
+        return TOP - (TOP - DECK - 12) * Math.pow(t, 1.35);
+      };
+      const cableMat = new THREE.MeshLambertMaterial({ color: '#e0522a' }), susp = [];
+      for (const x of legX) {
+        const pts = []; for (let i = 0; i <= 90; i++) { const z = 22 * T + i * (6 * T / 90); pts.push(new THREE.Vector3(x, cableY(z), z)); }
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 140, 2.6, 6, false), cableMat);
+        tube.castShadow = true; scene.add(tube);
+        for (let z = 22 * T + 10; z < 28 * T - 4; z += 14) { // vertical suspender ropes from the cable down to the deck
+          const y = cableY(z); if (y > DECK + 6) susp.push(new THREE.Vector3(x < xm ? x0 + 2 : x1 - 2, DECK + 3, z), new THREE.Vector3(x, y, z));
+        }
       }
+      scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(susp), new THREE.LineBasicMaterial({ color: '#f07a4a' })));
+      // concrete anchorage blocks at each end
+      for (const z of [22 * T - 6, 28 * T + 6]) for (const x of legX) L(new THREE.BoxGeometry(22, 30, 26), '#cfc7b8', x, 14, z); // beside the road, never in it
     }
 
     three = { bmap, hiddenB: new Set(), THREE, renderer, scene, camera, glc, sun, sky, coinMeshes, meshes: new Map(), camPos: null, look: new THREE.Vector3() };
