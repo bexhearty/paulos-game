@@ -591,13 +591,11 @@
   // =====================================================================
   let W = 0, H = 0, DPR = 1, zoom = 1;
   // Camera views
-  const HAS_GL = (() => { try { return !!window.THREE && !!document.createElement('canvas').getContext('webgl'); } catch (e) { return false; } })();
+  // Camera views: 3D only (no views from above, no flat maps)
   const VIEWS = [
     { name: '3D Chase', cam: 'chase', rotate: true },
     { name: '3D Driver seat', cam: 'cockpit', rotate: true },
-    { name: 'Top down map', zoom: 1, rotate: false },
-    { name: 'City map', zoom: 0.5, rotate: false },
-  ].filter(v => HAS_GL ? !!v.cam : !v.cam); // no from-above views: only chase and driver seat (the flat map views exist only for a device with no 3D at all)
+  ];
   let viewMode = 0, camZoom = 1, camRot = 0;
   try { viewMode = clamp(parseInt(localStorage.getItem('sf-view4') || '0', 10) || 0, 0, VIEWS.length - 1); } catch (e) {}
   function nextView() {
@@ -952,7 +950,7 @@
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-16a'; // both devices must run the same version to play together
+  const BUILD = '2026-12-16b'; // both devices must run the same version to play together
   const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
   let player2 = null;       // the other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
@@ -2290,7 +2288,7 @@
     }
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     const want3D = is3DView() && state !== 'title' && !(state === 'garage' && garageFrom === 'title');
-    if (want3D && !three && Date.now() >= retry3DAt) { try { init3D(); } catch (e) { console.error(e); retry3DAt = Date.now() + 3000; } }
+    if (want3D && !three && Date.now() >= retry3DAt) { try { init3D(); err3D = ''; } catch (e) { console.error(e); err3D = String((e && e.message) || e); retry3DAt = Date.now() + 3000; } }
     if (want3D && three) {
       three.glc.style.display = 'block';
       ctx.clearRect(0, 0, W, H);
@@ -2298,6 +2296,12 @@
     } else {
       if (three) three.glc.style.display = 'none';
       drawWorld(now);
+      if (want3D) { // the 3D view is not running: say so (it keeps trying again every few seconds)
+        ctx.fillStyle = 'rgba(10,14,22,0.82)'; ctx.fillRect(0, H * 0.3, W, H * 0.4);
+        text(window.THREE ? (err3D ? '3D graphics could not start' : 'Starting 3D…') : '3D engine did not load', W / 2, H * 0.4, Math.min(30, W / 14), '#ffd166');
+        text(err3D || !window.THREE ? 'Close other tabs and apps, then reload this page.' : 'One moment…', W / 2, H * 0.4 + 42, Math.min(18, W / 26), '#ffffff', 'center', 700);
+        if (err3D) text(err3D.slice(0, 80), W / 2, H * 0.4 + 70, 12, '#c9d1d9', 'center', 600);
+      }
     }
     if (state === 'title') { ctx.fillStyle = 'rgba(10,14,22,0.35)'; ctx.fillRect(0, 0, W, H); drawTitle(now); }
     else if (state === 'garage') { ctx.fillStyle = 'rgba(10,14,22,0.5)'; ctx.fillRect(0, 0, W, H); drawGarage(now); }
@@ -2313,7 +2317,7 @@
   // =====================================================================
   //  3D views (three.js). Game logic stays the same; this only draws it.
   // =====================================================================
-  const has3D = (() => { try { return !!window.THREE && !!document.createElement('canvas').getContext('webgl'); } catch (e) { return false; } })();
+  let err3D = ''; // why the 3D view could not start, if it could not
   let three = null;
   const HEIGHT_K = 0; // flat city
   function groundH(x, y) {
@@ -2786,7 +2790,7 @@
       text(cp.name, (vec.x + 1) / 2 * W, (1 - vec.y) / 2 * H, clamp(9000 / dist, 11, 22), '#ffffff', 'center', 800);
     }
   }
-  const is3DView = () => has3D && VIEWS[viewMode].cam;
+  const is3DView = () => !!window.THREE && !!VIEWS[viewMode].cam;
 
   // =====================================================================
   //  Main loop
