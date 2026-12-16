@@ -569,8 +569,17 @@
 
   function resetRace() {
     const y = 28.5 * T;
-    player = makeCar(VEHICLES[carIndex], 43.4 * T + (net.role === 'guest' ? 70 : 0), y, Math.PI, { isPlayer: true, cp: 0 });
-    player2 = net.role ? makeCar(VEHICLES[0], 43.4 * T + (net.role === 'host' ? 70 : 0), y, Math.PI, { isOther: true, label: 'Friend', carIdx: 0 }) : null;
+    const slot = net.started ? Math.max(0, net.ids.indexOf(net.myPid)) : 0;
+    player = makeCar(VEHICLES[carIndex], 43.4 * T + slot * 70, y, Math.PI, { isPlayer: true, cp: 0 });
+    others = [];
+    if (net.role && net.started) {
+      net.ids.forEach((pid, i) => {
+        if (pid === net.myPid) return;
+        const o = makeCar(VEHICLES[0], 43.4 * T + i * 70, y, Math.PI, { isOther: true, pid, label: pid === net.sp ? 'Speeder' : 'Officer ' + i, carIdx: 0 });
+        others.push(o);
+        const rec = net.peers.get(pid); if (rec) rec.puppet = o;
+      });
+    }
     titleMode = 'main';
     const pool = RIVAL_RIDES.filter(v => v.id !== 'trolley');
     const pick = () => pool.splice((Math.random() * pool.length) | 0, 1)[0];
@@ -759,12 +768,13 @@
   // Who the cops are chasing: the speeder (you, or your online friend). Only the host runs chases.
   function chaseTgt() {
     if (net.role === 'guest') return null;
-    if (role === 'speeder') return player;
-    return net.role === 'host' ? player2 : null;
+    if (net.role === 'host') return net.started ? carByPid(net.sp) : null;
+    return role === 'speeder' ? player : null;
   }
-  function humanCop() {
-    if (net.role !== 'host') return null;
-    return role === 'police' ? player : player2;
+  function humanCops() { // every human police car (host only)
+    if (net.role !== 'host' || !net.started) return [];
+    const t = carByPid(net.sp);
+    return [player, ...others].filter(c => c !== t);
   }
   function changeCar(d) {
     carIndex = (carIndex + d + VEHICLES.length) % VEHICLES.length;
@@ -802,7 +812,7 @@
   }
   const backupOK = cop => cop.mode !== 'chase' && cop.mode !== 'stop'; // a car already chasing someone can't be sent
   // The speeders you can send a car after: the computer-driven speeders, or your online friend if they are the speeder
-  const backupTargets = () => [...civs.filter(c => c.isSpeeder), ...(net.role && role === 'police' && player2 ? [player2] : [])];
+  const backupTargets = () => [...civs.filter(c => c.isSpeeder), ...(net.role && role === 'police' && net.started && carByPid(net.sp) !== player ? [carByPid(net.sp)] : [])];
   function openBackup() {
     if (state !== 'race' || role !== 'police') return;
     if (backupCd > 0) { flash('Radio recharging… ' + Math.ceil(backupCd) + 's', '#ffd166'); return; }
@@ -826,7 +836,7 @@
     if (state !== 'backup') return;
     state = 'race';
     if (!backupPairs.length) return;
-    if (net.role === 'guest') netSend({ t: 'bk', pairs: backupPairs.map(p => [cops.indexOf(p.cop), p.tgt === player2 ? 'x' : civs.indexOf(p.tgt)]) }); // the host's city does the driving
+    if (net.role === 'guest') netSend({ t: 'bk', pairs: backupPairs.map(p => [cops.indexOf(p.cop), typeof p.tgt.pid === 'string' ? p.tgt.pid : civs.indexOf(p.tgt)]) }); // the host's city does the driving
     else backupPairs.forEach(p => assignTarget(p.cop, p.tgt));
     backupCd = BACKUP_RECHARGE;
     showBanner('📻 Backup on the way!', backupPairs.length + (backupPairs.length === 1 ? ' police car is' : ' police cars are') + ' going after the speeder', '#2d7dff', 2.4);
@@ -935,33 +945,39 @@
   }
 
   // =====================================================================
-  //  Online 2-player (two devices, one shared city)
-  //  The host runs the city (cops, traffic, speeders). Each player drives their own
-  //  car on their own device and sends its position to the other. Devices connect
-  //  with PeerJS (loaded only when you tap 2 PLAYER) using a 4-letter room code.
+  //  Online multiplayer (any number of devices, one shared city)
+  //  The host runs the city (cops, traffic). Everyone drives their own car on their own device and
+  //  sends its position to the host, and the host tells everybody where everyone is.
+  //  Players join with a 6-letter code (PeerJS is loaded only when you tap MULTIPLAYER ONLINE).
+  //  One random player is the speeder; everybody else is police.
   // =====================================================================
   const PEER_SRC = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
   const PEER_SRI = 'sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
   const PEER_PREFIX = 'sf-street-race-';
-  // Helper servers that let two devices find a path to each other (STUN) or relay the game when
+  // Helper servers that let devices find a path to each other (STUN) or relay the game when
   // their networks block a direct link (TURN). These are free public servers, so they can be slow or busy.
   const ICE_CONFIG = { iceServers: [
     { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
     { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
   ] };
-  const BUILD = '2026-12-16e'; // both devices must run the same version to play together
-  const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0 };
-  let player2 = null;       // the other human player's car
+  const BUILD = '2026-12-16f'; // every device must run the same version to play together
+  const net = { role: null, peer: null, conn: null, code: '', status: '', connected: false, sendT: 0, joinTimer: 0,
+                peers: new Map(), nextId: 0, started: false, myPid: 'h', ids: [], sp: 'h', count: 1 };
+  let others = [];          // every other human player's car
   let titleMode = 'main';   // main | online | lobby (which panel the title screen shows)
   const netLive = () => net.role !== null && (state === 'pause' || state === 'backup' || (state === 'garage' && garageFrom === 'pause')); // the city keeps running behind menus
   const gameLive = () => state === 'race' || netLive();
   const rnd1 = v => Math.round(v * 10) / 10;
-  function rebuildAll() {
-    all = [player, ...(player2 ? [player2] : []), ...(rivals || []), ...cops, ...civs];
-    if (!player2) for (const c of cops) c.escort = null;
+  function rebuildAll() { all = [player, ...others, ...(rivals || []), ...cops, ...civs]; }
+  const openPeers = () => [...net.peers.values()].filter(r => r.open);
+  // The host sends to everyone; a joiner sends to the host
+  function netSend(obj) {
+    try {
+      if (net.role === 'host') { for (const r of openPeers()) r.conn.send(obj); }
+      else if (net.conn && net.conn.open) net.conn.send(obj);
+    } catch (e) {}
   }
-  function netSend(obj) { try { if (net.conn && net.conn.open) net.conn.send(obj); } catch (e) {} }
 
   function loadPeerJS(ok, fail) {
     if (window.Peer) { ok(); return; }
@@ -976,38 +992,37 @@
   }
   function netClose() {
     clearTimeout(net.joinTimer);
-    const { conn, peer } = net;
+    const { conn, peer } = net, recs = [...net.peers.values()];
     net.role = null; net.conn = null; net.peer = null; net.connected = false; net.code = '';
-    if (net.restoreRole) { // the joiner goes back to their own role
+    net.peers = new Map(); net.started = false; net.nextId = 0; net.count = 1; net.myPid = 'h'; net.ids = []; net.sp = 'h';
+    if (net.restoreRole) { // go back to your own role for solo play
       const rr = net.restoreRole; net.restoreRole = null;
       if (rr !== role) { applyRole(rr, false); try { initTraffic(); rebuildAll(); } catch (e) {} }
     }
+    for (const r of recs) { try { r.conn.removeAllListeners && r.conn.removeAllListeners(); r.conn.close(); } catch (e) {} }
     try { conn && conn.close(); } catch (e) {}
     try { peer && peer.destroy(); } catch (e) {}
   }
   function netFail(msg) {
     netClose(); titleMode = 'online';
-    if (state === 'race' || state === 'pause' || state === 'backup') { player2 = null; rebuildAll(); state = 'title'; titleMode = 'main'; }
+    if (state === 'race' || state === 'pause' || state === 'backup') { others = []; rebuildAll(); state = 'title'; titleMode = 'main'; }
     flash(msg, '#ff6b6b'); flashMsg.t = 5;
   }
+  // The joiner lost the host
   function netLost() {
-    if (!net.role) return;
-    if (!net.connected) {
-      if (net.role === 'host') { net.conn = null; net.status = "Your friend tried to join but couldn't connect. Still waiting…"; return; } // keep waiting for another try
-      netFail("Couldn't connect to your friend (network: " + (net.ice || []).join(' > ') + "). Try both devices on the same Wi-Fi."); return;
-    }
-    const wasGuest = net.role === 'guest';
-    netClose(); player2 = null; rebuildAll();
-    if (chasing) endChase(5); // nobody left to chase
-    if (wasGuest || state === 'title') { state = 'title'; titleMode = 'main'; }
-    flash('Your friend left the game', '#ff6b6b'); flashMsg.t = 4;
+    if (net.role !== 'guest') return;
+    if (!net.connected) { netFail("Couldn't connect to the host (network: " + (net.ice || []).join(' > ') + "). Try the same Wi-Fi."); return; }
+    netClose(); others = []; rebuildAll();
+    if (chasing) endChase(5);
+    state = 'title'; titleMode = 'main';
+    flash('The host left, so the game ended', '#ff6b6b'); flashMsg.t = 4;
   }
-  function quitToMenu() { netClose(); player2 = null; rebuildAll(); state = 'title'; garageFrom = 'title'; titleMode = 'main'; }
+  function quitToMenu() { netClose(); others = []; rebuildAll(); state = 'title'; garageFrom = 'title'; titleMode = 'main'; }
 
-  // The computer makes up a code for the host to read out. The friend types the same code.
+  // The computer makes up a code for the host to read out. Everyone else types the same code.
   // The room name is a scrambled (hashed) version of the code, so the code itself is never sent anywhere.
   function askCode() {
-    const raw = prompt("Type the code on your friend's screen:");
+    const raw = prompt("Type the code on the host's screen:");
     if (!raw) return null;
     const code = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (code.length < 6) { flash('That code is too short. It has 6 letters.', '#ffd166'); return null; }
@@ -1024,8 +1039,10 @@
       return PEER_PREFIX + (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16);
     }
   }
+
+  // ---------- host ----------
   function netHost() {
-    net.role = 'host'; net.status = 'Starting…'; net.code = ''; titleMode = 'lobby';
+    net.role = 'host'; net.status = 'Starting…'; net.code = ''; net.myPid = 'h'; titleMode = 'lobby';
     keepAwake();
     loadPeerJS(() => tryHost(0), netFail);
   }
@@ -1037,13 +1054,20 @@
       if (net.role !== 'host') return;
       const peer = new Peer(room, { config: ICE_CONFIG });
       net.peer = peer;
-      peer.on('open', () => { net.code = code; net.status = 'Waiting for your friend to type this code…'; });
-      // Phones drop the matchmaking connection when you switch apps (to text the code, for example). Get back on it.
-      peer.on('disconnected', () => { if (net.peer === peer && !net.connected) { net.status = 'Reconnecting…'; try { peer.reconnect(); } catch (e) {} } });
+      peer.on('open', () => { net.code = code; lobbyUpdate(); });
+      // Phones drop the matchmaking connection when you switch apps. Get back on it.
+      peer.on('disconnected', () => { if (net.peer === peer) { net.status = 'Reconnecting…'; try { peer.reconnect(); } catch (e) {} } });
       peer.on('connection', conn => {
-        if (net.conn && net.connected) { conn.close(); return; } // already playing with someone
-        if (net.conn) { try { net.conn.removeAllListeners && net.conn.removeAllListeners(); net.conn.close(); } catch (e) {} } // an earlier try that never finished
-        net.ice = []; setupConn(conn);
+        if (net.started) { // too late to join: tell them nicely
+          conn.on('open', () => { try { conn.send({ t: 'full' }); } catch (e) {} setTimeout(() => { try { conn.close(); } catch (e) {} }, 500); });
+          return;
+        }
+        const rec = { id: 'g' + (++net.nextId), conn, open: false, puppet: null };
+        net.peers.set(rec.id, rec);
+        conn.on('open', () => { rec.open = true; lobbyUpdate(); });
+        conn.on('data', m => netOnData(m, rec));
+        conn.on('close', () => peerLeft(rec));
+        conn.on('error', () => peerLeft(rec));
       });
       peer.on('error', e => {
         if (e.type === 'unavailable-id' && n < 6) { try { peer.destroy(); } catch (_) {} tryHost(n + 1); }
@@ -1051,6 +1075,40 @@
       });
     });
   }
+  function lobbyUpdate() {
+    const n = openPeers().length + 1;
+    net.count = n;
+    net.status = n === 1 ? 'Waiting for players to type this code…' : `${n} players are here. Press START when everyone has joined.`;
+    netSend({ t: 'lobby', n });
+  }
+  function peerLeft(rec) {
+    if (!net.peers.has(rec.id)) return;
+    net.peers.delete(rec.id);
+    try { rec.conn.removeAllListeners && rec.conn.removeAllListeners(); rec.conn.close(); } catch (e) {}
+    if (!net.started) { lobbyUpdate(); return; }
+    if (rec.puppet) {
+      others = others.filter(o => o !== rec.puppet); rebuildAll();
+      if (rec.puppet.role === 'speeder' && chasing) endChase(5);
+      flash(`${rec.puppet.label} left the game`, '#ff6b6b'); flashMsg.t = 3;
+      netSend({ t: 'gone', pid: rec.id });
+    }
+  }
+  function hostStart() { // the host pressed START: roll the roles and begin
+    if (net.role !== 'host' || net.started) return;
+    const guests = openPeers();
+    if (!guests.length) { flash('Wait for at least one player to join', '#ffd166'); return; }
+    for (const r of net.peers.values()) if (!r.open) { try { r.conn.close(); } catch (e) {} net.peers.delete(r.id); }
+    net.started = true;
+    net.ids = ['h', ...guests.map(r => r.id)];
+    net.sp = net.ids[(Math.random() * net.ids.length) | 0]; // one random speeder; everyone else is police
+    if (!net.restoreRole) net.restoreRole = role;
+    const mine = net.sp === 'h' ? 'speeder' : 'police';
+    if (mine !== role) applyRole(mine, false);
+    for (const r of guests) { try { r.conn.send({ t: 'start', v: BUILD, you: r.id, ids: net.ids, sp: net.sp }); } catch (e) {} }
+    resetRace(); announceRole();
+  }
+
+  // ---------- joiner ----------
   // The joiner tries a normal connection first. If that doesn't work in 12 seconds it tries again
   // forcing the connection through a relay server, which gets around most tricky networks.
   function netJoin() {
@@ -1066,7 +1124,7 @@
     net.status = n === 0 ? 'Connecting…' : 'Trying another route…';
     peer.on('open', () => {
       if (net.peer !== peer) return;
-      setupConn(peer.connect(room, { reliable: true }));
+      setupGuestConn(peer.connect(room, { reliable: true }));
       net.joinTimer = setTimeout(() => {
         if (net.connected || net.peer !== peer) return;
         if (n === 0) { // try again through a relay
@@ -1074,41 +1132,33 @@
           try { old && old.removeAllListeners && old.removeAllListeners(); old && old.close(); } catch (e) {}
           try { peer.removeAllListeners && peer.removeAllListeners(); peer.destroy(); } catch (e) {}
           joinAttempt(room, 1);
-        } else netFail("Found the game, but couldn't connect to your friend (network: " + net.ice.join(' > ') + "). Try both devices on the same Wi-Fi.");
+        } else netFail("Found the game, but couldn't connect to the host (network: " + net.ice.join(' > ') + "). Try the same Wi-Fi.");
       }, n === 0 ? 12000 : 20000);
     });
-    peer.on('error', e => { if (net.peer === peer) netFail(e.type === 'peer-unavailable' ? "Couldn't find that code. Check it, and make sure your friend is still on the HOST screen with the page open." : 'Connection problem (' + e.type + ')'); });
+    peer.on('error', e => { if (net.peer === peer) netFail(e.type === 'peer-unavailable' ? "Couldn't find that code. Check it, and make sure the host is still on the HOST screen with the page open." : 'Connection problem (' + e.type + ')'); });
   }
-  function setupConn(conn) {
+  function setupGuestConn(conn) {
     net.conn = conn;
     setTimeout(() => { // keep a short history of the network state, for error messages
       const pc = conn.peerConnection; if (!pc) return;
       net.ice = [pc.iceConnectionState];
       pc.addEventListener('iceconnectionstatechange', () => net.ice.push(pc.iceConnectionState));
     }, 60);
-    conn.on('open', () => {
-      net.connected = true; clearTimeout(net.joinTimer);
-      if (net.role === 'host') {
-        // the computer decides who is the police and who is the speeder (online games only)
-        if (!net.restoreRole) net.restoreRole = role; // remember your own choice for solo play
-        const mine = Math.random() < 0.5 ? 'police' : 'speeder';
-        if (mine !== role) applyRole(mine, false);
-        netSend({ t: 'start', hr: role, v: BUILD }); resetRace(); announceRole();
-      }
-      else net.status = 'Connected! Waiting for the host…';
-    });
-    conn.on('data', netOnData);
+    conn.on('open', () => { net.connected = true; clearTimeout(net.joinTimer); net.status = 'Connected! Waiting for the host to start…'; });
+    conn.on('data', m => netOnData(m, null));
     conn.on('close', netLost);
     conn.on('error', netLost);
   }
 
+  // ---------- sending and receiving cars ----------
   const myCarState = () => ({
     x: rnd1(player.x), y: rnd1(player.y), a: Math.round(player.a * 1000) / 1000, vx: rnd1(player.vx), vy: rnd1(player.vy), z: rnd1(player.z),
     f: player.fly ? 1 : 0, l: player.landing ? 1 : 0, b: Math.round((player.bank || 0) * 100) / 100, pi: Math.round((player.pitch || 0) * 100) / 100,
     bo: player.boost > 0 ? 1 : 0, sr: player.siren ? 1 : 0, sp: rnd1(player.speed || 0), th: Math.round((player.throttle || 0) * 100) / 100, c: carIndex, r: role === 'speeder' ? 1 : 0,
   });
-  function netApplyOther(m) {
-    const o = player2; if (!o || !m) return;
+  function netApplyOther(o, m) {
+    if (!o || !m) return;
+    o.raw = m;
     if (o.tx === undefined) { o.x = m.x; o.y = m.y; o.a = m.a; }
     o.tx = m.x; o.ty = m.y; o.ta = m.a; o.vx = m.vx; o.vy = m.vy; o.z = m.z;
     o.fly = !!m.f; o.landing = !!m.l; o.bank = m.b; o.pitch = m.pi; o.boost = m.bo ? 1 : 0; o.siren = !!m.sr; o.speed = m.sp; o.throttle = m.th;
@@ -1122,23 +1172,31 @@
     c.x += (c.tx - c.x) * k; c.y += (c.ty - c.y) * k;
     c.a = wrap(c.a + wrap(c.ta - c.a) * k);
   };
-  function netOnData(m) {
+  const carByPid = pid => pid === net.myPid ? player : others.find(o => o.pid === pid);
+  function netOnData(m, rec) { // rec = which joiner sent this (host only)
     if (!m || typeof m !== 'object') return;
     net.lastRx = Date.now(); net.rx = (net.rx || 0) + 1;
     if (m.t === 'start' && net.role === 'guest') {
-      if (m.v !== BUILD) { netFail('Your devices have different versions of the game. Refresh the page on both devices and try again.'); return; }
+      if (m.v !== BUILD) { netFail('Your devices have different versions of the game. Refresh the page on every device and try again.'); return; }
       titleMode = 'main';
+      net.myPid = m.you; net.ids = m.ids; net.sp = m.sp; net.started = true;
       if (!net.restoreRole) net.restoreRole = role; // put your own role back when the game ends
-      const want = m.hr === 'speeder' ? 'police' : 'speeder'; // you get the role the host did not pick
+      const want = net.sp === net.myPid ? 'speeder' : 'police';
       if (want !== role) applyRole(want, false);
       resetRace(); announceRole();
     }
-    else if (m.t === 'p' && net.role === 'host') {
-      if (m.v !== BUILD) { netFail('Your devices have different versions of the game. Refresh the page on both devices and try again.'); return; }
-      netApplyOther(m);
+    else if (m.t === 'lobby' && net.role === 'guest') net.status = `Connected! ${m.n} players are here. Waiting for the host to start…`;
+    else if (m.t === 'gone' && net.role === 'guest') {
+      others = others.filter(o => o.pid !== m.pid); rebuildAll();
+      if (m.pid === net.sp && chasing) endChase(5);
+    }
+    else if (m.t === 'full' && net.role === 'guest') netFail('That game has already started. Ask the host to start a new one.');
+    else if (m.t === 'p' && net.role === 'host' && rec) {
+      if (m.v !== BUILD) { flash('A player has an old version of the game and was removed. They need to refresh.', '#ff6b6b'); flashMsg.t = 4; peerLeft(rec); return; }
+      if (rec.puppet) netApplyOther(rec.puppet, m);
     }
     else if (m.t === 's' && net.role === 'guest') {
-      netApplyOther(m.h);
+      for (const [pid, st] of m.ps) if (pid !== net.myPid) netApplyOther(others.find(o => o.pid === pid), st);
       timesCaught = m.n | 0; timesEscaped = m.e | 0; timesPulled = m.pu | 0;
       chasing = !!m.ch; escapeMeter = m.em || 0; bustMeter = m.bm || 0;
       const list = [...cops, ...civs];
@@ -1151,8 +1209,9 @@
     }
     else if (m.t === 'bk' && net.role === 'host' && Array.isArray(m.pairs)) {
       for (const [ci, tid] of m.pairs.slice(0, BACKUP_MAX)) {
-        const cop = cops[ci], tg = tid === 'x' ? player : civs[tid]; // 'x' = the host's own car
-        if (cop && tg && backupOK(cop) && (tid === 'x' ? role === 'speeder' : tg.isSpeeder)) assignTarget(cop, tg);
+        const cop = cops[ci], tg = typeof tid === 'string' ? carByPid(tid) : civs[tid]; // a text id is a human player
+        const speederOK = typeof tid === 'string' ? (tid === net.sp) : (tg && tg.isSpeeder);
+        if (cop && tg && backupOK(cop) && speederOK) assignTarget(cop, tg);
       }
     }
     else if (m.t === 'ev' && net.role === 'guest') {
@@ -1170,17 +1229,19 @@
     }
   }
   function netHostStep(dt) {
-    if (player2) glide(player2, dt);
+    for (const o of others) glide(o, dt);
     net.sendT -= dt;
-    if (net.sendT > 0 || !net.connected) return;
-    net.sendT = 0.066;
+    if (net.sendT > 0 || !net.started) return;
+    net.sendT = 0.066 + 0.004 * others.length; // with lots of players, send a little less often
     const o = [];
     for (const c of cops) o.push([Math.round(c.x), Math.round(c.y), Math.round(c.a * 100) / 100, Math.round(c.vx), Math.round(c.vy), c.siren ? 1 : 0]);
     for (const c of civs) o.push([Math.round(c.x), Math.round(c.y), Math.round(c.a * 100) / 100, Math.round(c.vx), Math.round(c.vy), c.speeding ? 1 : 0]);
-    netSend({ t: 's', h: myCarState(), n: timesCaught, e: timesEscaped, pu: timesPulled, ch: chasing ? 1 : 0, em: Math.round(escapeMeter * 100) / 100, bm: Math.round(bustMeter * 100) / 100, o });
+    const ps = [['h', myCarState()]];
+    for (const c of others) if (c.raw) ps.push([c.pid, c.raw]);
+    netSend({ t: 's', ps, n: timesCaught, e: timesEscaped, pu: timesPulled, ch: chasing ? 1 : 0, em: Math.round(escapeMeter * 100) / 100, bm: Math.round(bustMeter * 100) / 100, o });
   }
   function netGuestStep(dt) {
-    if (player2) glide(player2, dt);
+    for (const o of others) glide(o, dt);
     for (const c of cops) glide(c, dt);
     for (const c of civs) glide(c, dt);
     net.sendT -= dt;
@@ -1292,7 +1353,7 @@
     drive(c, k.thr, k.steer, dt);
     // Catch it: stay right next to a speeding car for a moment
     let close = false, copNear = false;
-    for (const p of [player, player2]) if (p && p.z < 80 && Math.hypot(c.x - p.x, c.y - p.y) < 95) close = true;
+    for (const p of [player, ...others]) if (p && p.z < 80 && Math.hypot(c.x - p.x, c.y - p.y) < 95) close = true;
     for (const cp of cops) if (cp.mode === 'target' && cp.targetCar === c && Math.hypot(c.x - cp.x, c.y - cp.y) < 95) { close = true; copNear = true; }
     if (gameLive() && (c.speeding || copNear) && close) c.catchT += dt;
     else c.catchT = Math.max(0, c.catchT - dt);
@@ -1316,7 +1377,7 @@
     copCooldown = Math.max(0, copCooldown - dt);
     if (racing) backupCd = Math.max(0, backupCd - dt);
     let nearest = Infinity;
-    const tgt = chaseTgt(), hc = humanCop();
+    const tgt = chaseTgt(), hcs = humanCops();
     if (racing && chasing && tgt) {
       chaseFieldTimer -= dt;
       if (chaseFieldTimer <= 0 || !chaseField) { chaseField = bfs(tc(tgt.x), tc(tgt.y)); chaseFieldTimer = 0.25; }
@@ -1361,9 +1422,9 @@
       }
     }
     // An online police player can start the chase too, just by getting close to a speeding speeder
-    if (tgt && hc && racing && !chasing && copCooldown <= 0 && Math.hypot(hc.x - tgt.x, hc.y - tgt.y) < 330 * tgt.spec.stealth && speedOf(tgt) > 250) startChase(null);
+    if (tgt && racing && !chasing && copCooldown <= 0 && speedOf(tgt) > 250 && hcs.some(hc => Math.hypot(hc.x - tgt.x, hc.y - tgt.y) < 330 * tgt.spec.stealth)) startChase(null);
     if (!racing || !chasing || !tgt) return;
-    if (hc) nearest = Math.min(nearest, Math.hypot(hc.x - tgt.x, hc.y - tgt.y)); // the human police car counts as boxing in too
+    for (const hc of hcs) nearest = Math.min(nearest, Math.hypot(hc.x - tgt.x, hc.y - tgt.y)); // human police cars count as boxing in too
 
     // Chase logic: get boxed in while slow = pulled over; get far away = escaped
     chaseTime += dt;
@@ -1818,7 +1879,7 @@
     }
     for (const c of cops) dot(c, c.siren ? (Math.floor(now * 8) % 2 ? '#ff2d55' : '#2d7dff') : '#9db4ff', 2.5);
     for (const r of rivals) dot(r, '#ffb703', 3);
-    if (player2) { dot(player2, '#ffffff', 4); dot(player2, '#00e5ff', 2.6); }
+    for (const o of others) { dot(o, '#ffffff', 4); dot(o, '#00e5ff', 2.6); }
     dot(player, '#ffffff', 4); dot(player, player.spec.color, 2.6);
   }
 
@@ -1859,21 +1920,24 @@
   }
 
   function drawOnlinePanels(now) {
-    const w = Math.min(420, W - 32), h = titleMode === 'lobby' ? 340 : 360, x = (W - w) / 2, y = (H - h) / 2;
+    const w = Math.min(420, W - 32), h = titleMode === 'lobby' ? 380 : 360, x = (W - w) / 2, y = (H - h) / 2;
     panel(x, y, w, h);
-    text('👥 2 PLAYER ONLINE', W / 2, y + 38, Math.min(30, w / 12), '#ffd166');
+    text('👥 MULTIPLAYER ONLINE', W / 2, y + 38, Math.min(28, w / 13), '#ffd166');
     if (titleMode === 'online') {
-      text('The computer picks who is police and who is the speeder.', W / 2, y + 78, 15, '#e6edf3', 'center', 600);
-      text('You find out your role when the game starts.', W / 2, y + 100, 13, '#c9d1d9', 'center', 600);
+      text('As many players as you like can join one game.', W / 2, y + 78, 15, '#e6edf3', 'center', 600);
+      text('The computer picks one speeder. Everyone else is police.', W / 2, y + 100, 13, '#c9d1d9', 'center', 600);
       button(x + 30, y + 130, w - 60, 56, 'HOST A GAME', netHost);
       button(x + 30, y + 198, w - 60, 56, 'JOIN A GAME', netJoin, '#ffffff');
       button(x + 30, y + 276, w - 60, 54, 'BACK', () => { titleMode = 'main'; }, '#8a8f98');
     } else { // lobby
-      text(net.role === 'host' ? 'Tell your friend this code:' : 'Joining with code:', W / 2, y + 84, 16, '#e6edf3', 'center', 600);
-      text(net.code || '······', W / 2, y + 150, Math.min(54, (w - 40) / Math.max(4, net.code.length) * 1.5), '#06d6a0', 'center', 800);
-      text('The computer will pick your roles when you both join.', W / 2, y + 190, 13, '#c9d1d9', 'center', 600);
-      text(net.status, W / 2, y + 214, 16, '#e6edf3', 'center', 600);
-      button(x + 30, y + 256, w - 60, 54, 'CANCEL', () => { netClose(); titleMode = 'main'; }, '#ff8fa3');
+      text(net.role === 'host' ? 'Everyone types this code:' : 'Joining with code:', W / 2, y + 80, 16, '#e6edf3', 'center', 600);
+      text(net.code || '······', W / 2, y + 142, Math.min(54, (w - 40) / Math.max(4, net.code.length) * 1.5), '#06d6a0', 'center', 800);
+      text('One random player is the speeder. The rest are police.', W / 2, y + 180, 13, '#c9d1d9', 'center', 600);
+      text(net.status, W / 2, y + 208, net.status.length > 36 ? 13 : 16, '#e6edf3', 'center', 600);
+      if (net.role === 'host') {
+        button(x + 30, y + 236, w - 60, 56, `START (${net.count} player${net.count === 1 ? '' : 's'})`, hostStart, net.count > 1 ? '#06d6a0' : '#8a8f98');
+        button(x + 30, y + 304, w - 60, 54, 'CANCEL', () => { netClose(); titleMode = 'main'; }, '#ff8fa3');
+      } else button(x + 30, y + 256, w - 60, 54, 'CANCEL', () => { netClose(); titleMode = 'main'; }, '#ff8fa3');
     }
   }
 
@@ -2025,9 +2089,9 @@
     const pulse = 0.65 + 0.35 * Math.sin(now * 4);
     ctx.globalAlpha = pulse; text(isTouch ? '👆 TAP YOUR VEHICLE TO START' : '👆 CLICK YOUR VEHICLE (or press Enter) TO START', W / 2, ny + 86, Math.min(16, W / 24), '#ffd166', 'center', 800); ctx.globalAlpha = 1;
 
-    // 2 PLAYER ONLINE and HOW TO PLAY: bottom right corner
-    const bw = Math.min(230, W * 0.55);
-    button(W - bw - 18, H - 128, bw, 52, '👥 2 PLAYER ONLINE', goOnline, '#7df9ff');
+    // MULTIPLAYER ONLINE and HOW TO PLAY: bottom right corner
+    const bw = Math.min(270, W * 0.7);
+    button(W - bw - 18, H - 128, bw, 52, '👥 MULTIPLAYER ONLINE', goOnline, '#7df9ff');
     button(W - bw - 18, H - 68, bw, 52, '❓ HOW TO PLAY', () => { titleMode = 'help'; }, '#ffffff');
     const help = isTouch ? 'Joystick to drive · JUMP button to jump' : 'Arrow keys / WASD to drive · Space to jump';
     text(help, 16, H - 20, 13, '#e6edf3', 'left', 600);
@@ -2062,19 +2126,23 @@
 
     drawMinimap(now);
 
-    if (net.role && player2) { // where is my friend? an arrow, the distance, and whether their data is arriving
-      const live = Date.now() - (net.lastRx || 0) < 3000, dist = Math.round(Math.hypot(player2.x - player.x, player2.y - player.y) / T);
-      const px = W / 2, py = H - 34, pw = 200;
+    if (net.role && net.started && others.length) { // where is the person to find? an arrow, the distance, and whether data is arriving
+      const sp = carByPid(net.sp);
+      let f = role === 'police' && sp && sp !== player ? sp : null, nm = 'Speeder';
+      if (!f) { nm = 'Nearest'; let bd = Infinity; for (const o of others) { const dd = Math.hypot(o.x - player.x, o.y - player.y); if (dd < bd) { bd = dd; f = o; } } }
+      const live = Date.now() - (net.lastRx || 0) < 3000, dist = Math.round(Math.hypot(f.x - player.x, f.y - player.y) / T);
+      const px = W / 2, py = H - 34, pw = 230;
       ctx.fillStyle = 'rgba(16,22,32,0.78)'; roundRect(px - pw / 2, py - 24, pw, 48, 24); ctx.fill();
       ctx.strokeStyle = live ? '#00e5ff' : '#ff6b6b'; ctx.lineWidth = 2; roundRect(px - pw / 2, py - 24, pw, 48, 24); ctx.stroke();
       if (live) {
-        const rel = is3DView() || VIEWS[viewMode].rotate; // views that follow your heading point 'up' = straight ahead; map views are north-up
-        const ang = Math.atan2(player2.y - player.y, player2.x - player.x) + Math.PI / 2 - (rel ? player.a : 0);
+        const rel = is3DView() || VIEWS[viewMode].rotate;
+        const ang = Math.atan2(f.y - player.y, f.x - player.x) + Math.PI / 2 - (rel ? player.a : 0);
         ctx.save(); ctx.translate(px - pw / 2 + 30, py); ctx.rotate(ang);
         ctx.fillStyle = '#00e5ff'; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(11, 11); ctx.lineTo(0, 5); ctx.lineTo(-11, 11); ctx.closePath(); ctx.fill();
         ctx.restore();
-        text(`Friend: ${dist} blocks`, px + 18, py, 15, '#ffffff', 'center', 800);
-      } else text('⚠ No data from friend', px, py, 15, '#ff9a9a', 'center', 800);
+        text(`${nm}: ${dist} blocks`, px + 12, py - 6, 15, '#ffffff', 'center', 800);
+        text(`👥 ${others.length + 1} players`, px + 12, py + 11, 11, '#9fe8f5', 'center', 700);
+      } else text('⚠ No data from the game', px, py, 15, '#ff9a9a', 'center', 800);
     }
 
     if (role === 'police') { // Request backup button
@@ -2245,7 +2313,7 @@
       }
       buttons.push({ x: px - 26, y: py - 26, w: 52, h: 52, action: () => pickBackupCop(cop) });
     }
-    if (player2 && !targets.includes(player2)) { spot(player2, '#ffffff', 5); spot(player2, '#00e5ff', 3.4); text('Friend', x + player2.x * k, y + player2.y * k - 13, 12, '#7df9ff', 'center', 800); }
+    for (const o of others) if (!targets.includes(o)) { spot(o, '#ffffff', 5); spot(o, '#00e5ff', 3.4); text(o.label, x + o.x * k, y + o.y * k - 13, 12, '#7df9ff', 'center', 800); }
     spot(player, '#ffffff', 5); spot(player, player.spec.color, 3.4);
     text('You', x + player.x * k, y + player.y * k - 13, 12, '#ffffff', 'center', 800);
     const bw = Math.min(200, (W - 48) / 2), byy = H - 76;
@@ -2814,7 +2882,7 @@
       errStreak = 0;
     } catch (e) { // one bad frame must not freeze the whole game
       console.error(e);
-      if (++errStreak === 90) { try { netClose(); player2 = null; state = 'title'; titleMode = 'main'; garageFrom = 'title'; rebuildAll(); } catch (e2) {} } // stuck for ~1.5s: back to the menu
+      if (++errStreak === 90) { try { netClose(); others = []; state = 'title'; titleMode = 'main'; garageFrom = 'title'; rebuildAll(); } catch (e2) {} } // stuck for ~1.5s: back to the menu
     }
     requestAnimationFrame(frame);
   }
